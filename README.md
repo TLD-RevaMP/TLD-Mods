@@ -19,11 +19,14 @@ browser.
 | [Car11Fix](mods/Car11Fix) | Finishes the beta's unfinished Car 11 (the mid-engine supercar): it spawns in the world, with working collision, storage and a frunk, a front lid and gauges that come off, and multiplayer sync (started by Yujiro) |
 | [HomebrewRadio](mods/HomebrewRadio) | Your own radio stations: music folders and internet streams on their own FM/AM frequencies, on every radio and the Head Unit; shared in multiplayer |
 | [RoadSigns](mods/RoadSigns) | Big green signs before every main-road intersection (where each side road goes, the best shortcut), and signs along the side roads with the way back to Route 1 |
+| [CrazyTerrain](mods/CrazyTerrain) | New worlds with mountain ranges, mesas with cliff walls, canyons and steeper hills, as extreme as you set it |
 | [RayTrace](mods/RayTrace) | **Not maintained.** Ray traced shadows, reflections, ambient occlusion and bounced light on Direct3D 12; made as a joke, not worth the frame rate it costs |
 
 Car11Fix was started by Yujiro (YujiroX2) and extended by Normal99. HeadUnit, TvBrowser, CarTrailer, TrailerHitches, RoadEnd, Roadkill, RoadSigns and RayTrace are by Normal99. They were RevaMP's example mods
 (`src/Mods` in TLD-RevaMP) and moved here with their history; they show how a mod works with RevaMP's multiplayer API
 ([docs/MODDING-MULTIPLAYER.md](https://github.com/TLD-RevaMP/TLD-RevaMP/blob/dev/docs/MODDING-MULTIPLAYER.md)).
+
+CrazyTerrain is by Register.
 
 ## Building
 
