@@ -63,6 +63,9 @@ namespace MountAnything
             at.tosave = ts;
             at.T = ts.transform;
             at.RB = ts.GetComponent<Rigidbody>();
+            // the game's own glue items come with it saved; Attach makes it, but Detach of a never-mounted item needs it
+            // too (the last bite of a carried food: endless eating, 2026-11-29)
+            if (at.RB != null) at.rbStore = new mainscript.RBStore(at.RB);
             ts.attachable = at;
             at.FStart();
             Added.Add(at);

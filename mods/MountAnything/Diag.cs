@@ -82,6 +82,7 @@ namespace MountAnything
         }
 
         private static fpscontroller Pl => mainscript.s != null ? mainscript.s.player : null;
+        private static bool Joins => _mode == "mpjoin" || _mode == "eatjoin";
 
         private static void Step()
         {
@@ -101,7 +102,7 @@ namespace MountAnything
                         _reported = true; PrefabReport();
                         Write("shaders loaded: " + string.Join(", ", Resources.FindObjectsOfTypeAll<Shader>().Select(s => s.name).Where(n => !n.StartsWith("Hidden/") || n.Contains("Colored")).Distinct().OrderBy(n => n).ToArray()));
                     }
-                    if (_mode == "mpjoin")
+                    if (Joins)
                     {
                         if (FindEvent("host", "hosting") == null) return;   // the host game is up
                         Write("joining 127.0.0.1:27070: " + Mp("Join", "127.0.0.1:27070", ""));
@@ -121,7 +122,7 @@ namespace MountAnything
                     _state = 2; _at = now + 600f;
                     return;
                 case 2:   // in the world
-                    if (d != null && !d.mainmenu && Pl != null && menuhandler.s != null && menuhandler.s.currentMainMap != null && (_mode != "mpjoin" || MpStatus().Contains("\"ready\":true")))
+                    if (d != null && !d.mainmenu && Pl != null && menuhandler.s != null && menuhandler.s.currentMainMap != null && (!Joins || MpStatus().Contains("\"ready\":true")))
                     {
                         Write("world loaded, player at " + mainscript.GlobalFromUnityPos(Pl.transform.position));
                         _state = 3; _at = now + 35f;
@@ -134,7 +135,7 @@ namespace MountAnything
                     return;
                 case 4:
                     if (now < _at) return;
-                    float wait = _mode == "load" ? LoadStep() : _mode == "mphost" ? HostStep() : _mode == "mpjoin" ? JoinStep() : MountStep();
+                    float wait = _mode == "load" ? LoadStep() : _mode == "mphost" ? HostStep() : _mode == "mpjoin" ? JoinStep() : _mode == "eat" ? EatStep() : _mode == "eathost" ? EatHostStep() : _mode == "eatjoin" ? EatJoinStep() : MountStep();
                     if (wait < 0f) { Finish(); return; }
                     _at = now + wait;
                     return;
