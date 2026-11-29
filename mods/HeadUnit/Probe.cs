@@ -288,7 +288,7 @@ namespace HeadUnit
         public static string ScreenText()
         {
             var t = Nearest(true)?.Touch;
-            return t == null ? "no screen" : "'" + t.ScreenText + "'; picture shader " + Touch.PictureShader;
+            return t == null ? "no screen" : "'" + t.ScreenText + "'";
         }
         public static string Missing(string s) => Nearest(true)?.Touch?.Missing(s.Replace('_', ' ')) ?? "no mounted unit";
         public static string SetConvert(bool on) { Plugin.Convert.Value = on; return "convert " + on; }

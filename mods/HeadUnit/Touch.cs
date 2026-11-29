@@ -27,9 +27,9 @@ namespace HeadUnit
         public Transform Root;
         public MeshRenderer Content;           // the picture or the map, in the window the layout gives it
         public Material ContentMat;
-        private MeshRenderer _canvas, _scan;
-        private Material _canvasMat, _scanMat;
-        private Texture2D _canvasTex, _scanTex;
+        private MeshRenderer _canvas;
+        private Material _canvasMat;
+        private Texture2D _canvasTex;
         // one canvas and one pixel buffer for every unit (a unit's screen is drawn whole, then copied to its texture):
         // each unit had its own, with its texture, about 8 MB, and a looted town holds many units
         private static readonly Crt Canvas = new Crt();
@@ -51,12 +51,6 @@ namespace HeadUnit
         public string PressedId;
         public float PressedAt = -10f;
 
-        /// The game's sprite shader, which tints a texture with a colour (the picture in the screen's phosphor) and
-        /// lets the scanlines over it through; null where the build lacks it (the picture then stays in colour).
-        private static Shader _tinting;
-        private static bool _looked;
-        public static string PictureShader => _tinting != null ? _tinting.name : "none";
-
         public void Build(UnitBehaviour unit, Transform screen)
         {
             Unit = unit;
@@ -69,7 +63,6 @@ namespace HeadUnit
             Root.localPosition = screen.localPosition; Root.localRotation = screen.localRotation;
             var ps = screen.parent.lossyScale;
             Root.localScale = new Vector3(1f / Mathf.Max(ps.x, 1e-4f), 1f / Mathf.Max(ps.y, 1e-4f), 1f / Mathf.Max(ps.z, 1e-4f));
-            if (!_looked) { _looked = true; _tinting = Shader.Find("Sprites/Default"); Plugin.Log.LogInfo("head unit picture shader: " + PictureShader); }
 
             // the canvas's texture is made when a player first comes near (Present) and goes when none has been for a while
             _canvasMat = Look.ScreenMaterial(unit.Radio);
@@ -77,23 +70,11 @@ namespace HeadUnit
             _canvas = Quad("Canvas", -0.001f, _canvasMat);
             _canvas.transform.localScale = new Vector3(W, H, 1f);
 
-            ContentMat = _tinting != null ? new Material(_tinting) : Look.ScreenMaterial(unit.Radio);
+            // the video in its own colours (the map draws itself in the phosphor: MapView)
+            ContentMat = Look.ScreenMaterial(unit.Radio);
             ContentMat.mainTexture = Look.Pixel(Color.black);
             Content = Quad("Content", -0.002f, ContentMat);
-            White(Content);
             Content.enabled = false;
-
-            if (_tinting != null)
-            {
-                // every third line of the picture darker, as the canvas's
-                _scanTex = new Texture2D(1, 3, TextureFormat.RGBA32, true) { name = "HeadUnitScan", filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Repeat };
-                _scanTex.SetPixels32(new[] { new Color32(0, 0, 0, 90), new Color32(0, 0, 0, 0), new Color32(0, 0, 0, 0) });
-                _scanTex.Apply(true);
-                _scanMat = new Material(_tinting) { mainTexture = _scanTex };
-                _scan = Quad("Scanlines", -0.0025f, _scanMat);
-                White(_scan);
-                _scan.enabled = false;
-            }
         }
 
         private MeshRenderer Quad(string name, float z, Material m)
@@ -109,18 +90,9 @@ namespace HeadUnit
             return r;
         }
 
-        /// The sprite shader multiplies by the mesh's colours, which the game's quad lacks.
-        private static void White(MeshRenderer r)
-        {
-            var mesh = r.GetComponent<MeshFilter>().mesh;
-            var c = new Color[mesh.vertexCount];
-            for (int i = 0; i < c.Length; i++) c[i] = Color.white;
-            mesh.colors = c;
-        }
-
         /// Shows `m`: the canvas drawn again if it changed, the buttons' actions, and `content` (the picture, the map;
-        /// null: none) in its window, `aspect` kept (-1: fill it), tinted to the phosphor when `tint`.
-        public void Present(ScreenModel m, Texture content, float aspect, bool tint, Dictionary<string, Action> actions)
+        /// null: none) in its window, `aspect` kept (-1: fill it).
+        public void Present(ScreenModel m, Texture content, float aspect, Dictionary<string, Action> actions)
         {
             string key = m.Key();
             if (_canvasTex == null)
@@ -148,8 +120,6 @@ namespace HeadUnit
 
             bool show = content != null && _window.W > 0;
             if (Content.enabled != show) Content.enabled = show;
-            bool scan = show && tint && _scan != null;
-            if (_scan != null && _scan.enabled != scan) _scan.enabled = scan;
             if (!show) return;
             var area = Metres(_window);
             float w = area.width, h = area.height;
@@ -158,14 +128,6 @@ namespace HeadUnit
             Content.transform.localPosition = centre + new Vector3(0f, 0f, -0.002f);
             Content.transform.localScale = new Vector3(w, h, 1f);
             if (ContentMat.mainTexture != content) ContentMat.mainTexture = content;
-            var want = tint && _tinting != null ? new Color(m.R / 255f, m.G / 255f, m.B / 255f, 1f) : Color.white;
-            if (ContentMat.color != want) ContentMat.color = want;
-            if (scan)
-            {
-                _scan.transform.localPosition = centre + new Vector3(0f, 0f, -0.0025f);
-                _scan.transform.localScale = new Vector3(w, h, 1f);
-                _scanMat.mainTextureScale = new Vector2(1f, Mathf.Max(1f, h / H * Crt.H / 3f));
-            }
         }
 
         /// No player near for a while: the canvas's texture goes (the next Present makes it again).
@@ -175,7 +137,6 @@ namespace HeadUnit
             _canvasMat.mainTexture = Look.Pixel(Color.black);
             Destroy(_canvasTex); _canvasTex = null; _key = null;
             if (Content != null) Content.enabled = false;
-            if (_scan != null) _scan.enabled = false;
         }
 
         /// An area of the 800 × 440 grid on the screen's face, in metres from its centre (y up).
@@ -190,11 +151,8 @@ namespace HeadUnit
 
         private void OnDestroy()
         {
-            foreach (var m in new[] { ContentMat, _canvasMat, _scanMat }) if (m != null) Destroy(m);
+            foreach (var m in new[] { ContentMat, _canvasMat }) if (m != null) Destroy(m);
             if (_canvasTex != null) Destroy(_canvasTex);
-            if (_scanTex != null) Destroy(_scanTex);
-            // the coloured copies White made of the game's quad
-            foreach (var r in new[] { Content, _scan }) if (r != null) { var f = r.GetComponent<MeshFilter>(); if (f != null && f.sharedMesh != null) Destroy(f.sharedMesh); }
         }
 
         /// What the screen says now (tests).
