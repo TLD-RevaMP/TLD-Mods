@@ -13,6 +13,7 @@ browser.
 | [TvBrowser](mods/TvBrowser) | A web browser on the game's TV, used with the keyboard and mouse; everyone sees the same page, and replays show it |
 | [CarTrailer](mods/CarTrailer) | A car trailer that RevaMP shares like the game's own trailer, with no multiplayer code |
 | [TrailerHitches](mods/TrailerHitches) | Adds receiver hitches so cars such as car06p can accept the game's trailer drawbar |
+| [CarEditor](mods/CarEditor) | F7 in a car: wheel positions, added steering, powered or dead axles with real wheel slots, engine, brake and steering stats; saved with the world and shared in multiplayer (needs RevaMP with Mod API 7) |
 | [RoadEnd](mods/RoadEnd) | Picked on the new-game screen: the main road ends after 5000 km at the game's roadside grave with a note |
 | [RayTrace](mods/RayTrace) | Ray traced shadows, reflections, ambient occlusion and bounced light on Direct3D 12; made as a joke, not worth the frame rate it costs |
 
