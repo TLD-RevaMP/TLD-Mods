@@ -40,7 +40,7 @@ namespace CarEditor
             GameUi.Tick(Target, Opened && _game);
             if (!Opened) return;
             FreeCursor();
-            RedrawWheels(Target);
+            if (!Looking) RedrawWheels(Target);   // while looking the mouse is locked and the game draws them itself
         }
 
         /// The game draws a wheel (wheelgraphicsscript.Graphics) only while the mouse is locked: with the panel open the
@@ -72,7 +72,7 @@ namespace CarEditor
         internal static void Close()
         {
             if (!Opened) return;
-            Opened = false; Target = null;
+            Opened = false; Target = null; Looking = false;
             GameUi.Hide();
             Cursor.lockState = _cursorLock; Cursor.visible = _cursorVisible;
         }
@@ -85,9 +85,23 @@ namespace CarEditor
 
         internal static void FreeCursor()
         {
+            Looking = WantsLook();
+            if (Looking)
+            {
+                // the right mouse button held: the mouse is the game's again (locked), so it turns the camera in either view
+                if (mainscript.s != null) mainscript.s.crsrLocked = true;
+                Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
+                return;
+            }
             if (mainscript.s != null) mainscript.s.crsrLocked = false;   // the game's look, clicks and keys on held items stop
             Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
         }
+
+        /// Looking around with the panel open: the right mouse button held (not while typing a number).
+        internal static bool Looking;
+        /// Tests: as if the right mouse button were held.
+        internal static bool TestLook; internal static float TestLookX;
+        internal static bool WantsLook() => Opened && !GameUi.Typing && (TestLook || Input.GetMouseButton(1));
 
         /// What FindTarget last decided, for the test log.
         internal static string LastFind = "";
@@ -316,6 +330,21 @@ namespace CarEditor
     internal static class KeepCursorFree
     {
         private static void Postfix() { if (Panel.Opened) Panel.FreeCursor(); }
+    }
+
+    /// Looking around with the panel open: the mouse buttons do nothing in the game meanwhile (no shot, no pick-up, no
+    /// use of the held item), as with the panel's mouse free.
+    [HarmonyPatch(typeof(inputscript), "Update")]
+    internal static class LookOnly
+    {
+        private static void Postfix(inputscript __instance)
+        {
+            if (!Panel.WantsLook()) return;
+            __instance.lmb = __instance.lmbDown = __instance.lmbUp = false;
+            __instance.rmb = __instance.rmbDown = __instance.rmbUp = false;
+            __instance.mmb = __instance.mmbDown = __instance.mmbUp = false;
+            if (Panel.TestLook) __instance.lookX = Panel.TestLookX;   // tests: the mouse moved
+        }
     }
 
     /// The camera key (C: cockpit / outside view) does nothing while the panel is open. The game switches the view on

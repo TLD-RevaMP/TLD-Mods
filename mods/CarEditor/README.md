@@ -3,7 +3,8 @@
 Change a car and its engine from one panel, in single player and in TLD Revamp multiplayer: move the wheels, add
 axles with real hubs for rims and tyres, and tune the engine, gearing, steering and brakes.
 
-Sit in a car, or look at one, and press **F7**. The panel has four tabs.
+Sit in a car, or look at one, and press **F7**. The panel has four tabs. Hold the right mouse button to look around
+(in the cockpit or outside view) while it is open.
 
 ## Wheels
 
