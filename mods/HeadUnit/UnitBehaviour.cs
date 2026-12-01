@@ -151,14 +151,14 @@ namespace HeadUnit
             float now = Time.realtimeSinceStartup;
             if (powered && !_wasPowered) _wakeUntil = now + WakeS;
             _wasPowered = powered;
-            Texture content = null; float aspect = -1f; bool tint = false;
+            Texture content = null; float aspect = -1f;
             if (!powered) m.Screen = ScreenModel.View.Off;
             else if (now < _wakeUntil) m.Screen = ScreenModel.View.Wake;
             else if (_full)
             {
                 // TV: the picture over the whole screen; a touch anywhere comes back
                 m.Screen = ScreenModel.View.Tv;
-                content = _video.Texture; aspect = _video.Aspect; tint = true;
+                content = _video.Texture; aspect = _video.Aspect;
                 _act["unfull"] = () => _full = false;
             }
             else
@@ -172,12 +172,12 @@ namespace HeadUnit
                 else if (_dialog == Dialog.Link || _dialog == Dialog.Results) SearchScreen(m, s);
                 else if (Tab == Mode.Radio) RadioScreen(m, radioOn);
                 else if (Tab == Mode.Video && _listOpen && s != null) QueueScreen(m, s);
-                else if (Tab == Mode.Video) MediaScreen(m, s, ref content, ref aspect, ref tint);
+                else if (Tab == Mode.Video) MediaScreen(m, s, ref content, ref aspect);
                 else NavScreen(m, ref content);
             }
             if (Touch.Looked == Touch && Touch.LookedButton != null) m.Aimed = Touch.LookedButton.Id;
             if (now - Touch.PressedAt < PressedS) m.Pressed = Touch.PressedId;
-            Touch.Present(m, content, aspect, tint && Plugin.PhosphorPicture.Value, _act);
+            Touch.Present(m, content, aspect, _act);
         }
 
         private void RadioScreen(ScreenModel m, bool radioOn)
@@ -214,7 +214,7 @@ namespace HeadUnit
             m.StationsTop = top; m.StationsCount = band.Count;
         }
 
-        private void MediaScreen(ScreenModel m, UnitState s, ref Texture content, ref float aspect, ref bool tint)
+        private void MediaScreen(ScreenModel m, UnitState s, ref Texture content, ref float aspect)
         {
             m.Screen = ScreenModel.View.Media;
             var cur = s?.Current;
@@ -254,7 +254,7 @@ namespace HeadUnit
             // when it refused this connection (a newer yt-dlp wouldn't help)
             else if (YtdlpFailed && YouTubeCheck.Is(_video.Problem)) m.Pane = ScreenModel.Window.Refused;
             else if (YtdlpFailed) { m.Pane = ScreenModel.Window.Update; _act["update"] = Ytdlp.Update; }
-            else if (pic) { m.Pane = ScreenModel.Window.Picture; content = _video.Texture; aspect = _video.Aspect; tint = true; }
+            else if (pic) { m.Pane = ScreenModel.Window.Picture; content = _video.Texture; aspect = _video.Aspect; }
             else if (_video.Problem != null) { m.Pane = ScreenModel.Window.Problem; m.Problem = _video.Problem; }
             else m.Pane = ScreenModel.Window.Loading;
             m.CanTv = pic && m.Pane == ScreenModel.Window.Picture;
@@ -354,6 +354,14 @@ namespace HeadUnit
             };
         }
 
+        /// The km this game has been driven, as the game counts it (only while this machine's player drives) and keeps
+        /// it in the save: the number the load screen shows. "" before a world is loaded.
+        private static string Driven()
+        {
+            var p = savedatascript.s != null && savedatascript.s.data != null ? savedatascript.s.data.properties : null;
+            return p != null ? Mathf.FloorToInt(Mathf.Max(0f, p.driven)).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+        }
+
         /// The map: roads around the car, the road ahead brightest, heading up (redrawn every frame). Only the map: the
         /// bend and slope text over it was spam (playtest 2026-11-24).
         private void NavScreen(ScreenModel m, ref Texture content)
@@ -363,7 +371,7 @@ namespace HeadUnit
             _map.SetZoom(_zoom);
             if (Car != null) _map.Draw(Car.transform, IsMyCar() ? Nav.Path : null);
             content = _map.Texture;
-            m.Scale = MapView.ZoomText(_zoom).ToUpperInvariant();
+            m.Driven = Driven();
             m.ZoomInMax = _zoom <= 0; m.ZoomOutMax = _zoom >= UnitState.MaxZoom;
             if (Car != null)
             {
