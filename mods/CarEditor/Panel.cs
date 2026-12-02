@@ -347,6 +347,29 @@ namespace CarEditor
         }
     }
 
+    /// The outside view follows the car with the panel open. The game moves that camera with the car only while the
+    /// mouse is locked (fpscontroller.Update), and the panel frees it: the camera stayed where it was and the car drove
+    /// off. For the camera's own update the mouse counts as locked, with no mouse movement, wheel or buttons, so it
+    /// follows the car and does not turn.
+    [HarmonyPatch(typeof(fpscontroller), "Update")]
+    internal static class OutsideViewFollows
+    {
+        private static readonly bool Off = System.Environment.GetEnvironmentVariable("CE_NOFOLLOW") == "1";   // tests: the old behaviour
+        private static void Prefix(fpscontroller __instance, out bool __state)
+        {
+            __state = false;
+            var ms = mainscript.s;
+            if (Off || !Panel.Opened || Panel.Looking || ms == null || ms.crsrLocked || __instance != ms.player || !__instance.camView || __instance.seat == null) return;
+            var i = __instance.input;
+            if (i == null) return;
+            i.lookX = 0f; i.lookY = 0f; i.scroll = 0f;
+            i.lmb = i.lmbDown = i.lmbUp = false; i.rmb = i.rmbDown = i.rmbUp = false; i.mmb = i.mmbDown = i.mmbUp = false;
+            ms.crsrLocked = true; __state = true;
+        }
+
+        private static void Finalizer(bool __state) { if (__state && mainscript.s != null) mainscript.s.crsrLocked = false; }
+    }
+
     /// The camera key (C: cockpit / outside view) does nothing while the panel is open. The game switches the view on
     /// the key but moves the camera to it only while the mouse is locked (fpscontroller, crsrLocked), and the panel frees
     /// the mouse: a switch made then left the camera half in one view, half in the other.

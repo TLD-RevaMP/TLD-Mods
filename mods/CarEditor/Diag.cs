@@ -125,7 +125,7 @@ namespace CarEditor
 
         private static float _stockNm, _stockRpm, _stockBrake, _stockDiff;
 
-        private static Vector3 _lookFwd;
+        private static Vector3 _lookFwd, _camFromCar;
         private static Camera LookCam() { var p = mainscript.s != null ? mainscript.s.player : null; return p == null ? null : (p.mainCam != null && p.mainCam.isActiveAndEnabled ? p.mainCam : p.Cam); }
 
         private static float SpStep()
@@ -267,6 +267,9 @@ namespace CarEditor
                 case 115:
                 {
                     var fps = mainscript.s.player;
+                    if (!Sit(_car)) { if (++_wait > 20) { Check(false, "sat in the car again for the camera checks"); _step = 12; } return 1f; }   // (a step above got the player out)
+                    _wait = 0;
+                    if (!Panel.Opened) Panel.Open(_car);
                     if (_step == 115) fps.SwitchToOutsideView();
                     Panel.TestLook = true; Panel.TestLookX = 2f;
                     _lookFwd = LookCam() != null ? LookCam().transform.forward : Vector3.zero;
@@ -276,7 +279,7 @@ namespace CarEditor
                 case 116:
                 {
                     var fps = mainscript.s.player;
-                    string view = _step == 114 ? "cockpit" : "outside";
+                    string view = _step == 114 ? "cockpit" : fps.camView ? "outside" : "outside (NOT switched)";
                     float turned = LookCam() != null ? Vector3.Angle(_lookFwd, LookCam().transform.forward) : 0f;
                     Check(Panel.Opened && mainscript.s.crsrLocked && Cursor.lockState == CursorLockMode.Locked && turned > 5f,
                           view + " view: with the right button held the camera turns with the mouse (" + turned.ToString("0", Ic) + " deg), the panel stays open");
@@ -294,6 +297,19 @@ namespace CarEditor
                     Check(Panel.Opened && !mainscript.s.crsrLocked && Cursor.visible && Cursor.lockState == CursorLockMode.None && still < 1f,
                           "right button let go: the mouse is the panel's again and the camera stays (" + still.ToString("0.0", Ic) + " deg)");
                     if (_step == 1142) { _step = 115; return 0.2f; }
+                    // the outside view follows the car with the panel open: the car moved 6 m, the camera with it
+                    var cam = LookCam();
+                    _camFromCar = cam != null ? cam.transform.position - _car.transform.position : Vector3.zero;
+                    _car.RB.isKinematic = true;
+                    _car.transform.position += _car.transform.forward * 6f; _car.RB.position = _car.transform.position;
+                    _step = 1163; return 0.8f;
+                }
+                case 1163:
+                {
+                    var cam = LookCam();
+                    float off = cam != null ? Vector3.Distance(cam.transform.position - _car.transform.position, _camFromCar) : 99f;
+                    Check(Panel.Opened && mainscript.s.player.camView && off < 1.5f, "outside view with the panel open: the camera follows the car (moved 6 m, the camera stayed " + off.ToString("0.0", Ic) + " m off its place behind it)");
+                    _car.RB.isKinematic = false;
                     mainscript.s.player.SwitchToCockpitView(false);
                     _step = 12; return 0.5f;
                 }
