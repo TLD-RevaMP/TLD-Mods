@@ -9,7 +9,12 @@
 // one command a line on its control connection: 127.0.0.1:<port> of --tvb-control=<port>:<token>, which it connects
 // to and greets with "hello <token>" (Wine gives a Linux program it starts no pipes, only /dev/null), or without that
 // switch its standard input and output (Linux only):
-//   new <key> <width> <height>   a page at about:blank#tvb=<key> (the mod finds its DevTools target by that address)
+//   new <key> <width> <height> <rate> <memory>   a page at about:blank#tvb=<key> (the mod finds its DevTools target by
+//                                that address), drawn up to <rate> times a second into the shared memory <memory>
+//   rate <key> <rate>
+//   zoom <key> <percent>         the page lays out in width / zoom CSS pixels and is painted at that density: the
+//                                picture stays width x height
+//   mapped <key>                 the mod has the page's memory: its name can go (Linux: the file in /dev/shm)
 //   close <key>
 //   quit
 // It answers on standard output: "ready", "made <key>", "closed <key>", and "popup <key> <address>" for a page that
@@ -20,11 +25,23 @@
 // play from the TV: "audio <key> <rate> <base64>" (16-bit stereo, little-endian, interleaved; about 20 ms a line), and
 // "audioend <key>" when the page goes quiet.
 //
+// A page's pictures go into its shared memory as Chromium paints them, raw (BGRA, rows bottom up, as the game's textures
+// are), with nothing encoded on the way. Linux: a file the mod names (in /dev/shm, which the game sees too under Proton);
+// Windows: a named file mapping. Layout, 32-bit little-endian words (Pictures.cs reads it):
+//   header (64 bytes): magic "TVB1", width, height, slots (3), latest slot, pictures so far
+//   each slot: 16 bytes of header (its sequence number, odd while it is written), then width * height * 4 bytes
+//
 // Every other argument is Chromium's (--remote-debugging-port=..., --user-data-dir=..., ...).
 
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -49,7 +66,9 @@
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <netinet/in.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -204,6 +223,96 @@ class Fn : public CefTask {
 };
 void OnUi(std::function<void()> f) { CefPostTask(TID_UI, new Fn(std::move(f))); }
 
+// A page's shared memory (the layout above). UI thread only.
+class Pictures {
+ public:
+  static const uint32_t kMagic = 0x31425654, kSlots = 3, kHeader = 64, kSlotHeader = 16;
+
+  static std::unique_ptr<Pictures> Make(const std::string& name, int w, int h) {
+    std::unique_ptr<Pictures> p(new Pictures(name, w, h));
+    return p->Open() ? std::move(p) : nullptr;
+  }
+  ~Pictures() {
+#if defined(_WIN32)
+    if (at_) UnmapViewOfFile(at_);
+    if (map_) CloseHandle(map_);
+#else
+    if (at_) munmap(at_, size_);
+    Forget();
+#endif
+  }
+  // the name goes, the memory stays for those who have it (Windows: it goes with its last handle anyway)
+  void Forget() {
+#if !defined(_WIN32)
+    if (named_) unlink(name_.c_str());
+    named_ = false;
+#endif
+  }
+  // one picture: the view, and an open drop-down list over it (its own bitmap, at x, y from the view's top left)
+  void Publish(const std::vector<unsigned char>& view, const std::vector<unsigned char>* popup, int x, int y, int pw, int ph) {
+    uint32_t n = ++count_, slot = n % kSlots;
+    unsigned char* s = at_ + kHeader + slot * (kSlotHeader + Bytes());
+    Word(s, 2 * n - 1);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    unsigned char* pixels = s + kSlotHeader;
+    size_t row = static_cast<size_t>(w_) * 4;
+    for (int r = 0; r < h_; r++) std::memcpy(pixels + (h_ - 1 - r) * row, view.data() + r * row, row);
+    if (popup) {
+      int from = std::max(0, -x), to = std::min(pw, w_ - x);
+      for (int r = std::max(0, -y); r < ph && y + r < h_; r++)
+        if (to > from)
+          std::memcpy(pixels + (h_ - 1 - (y + r)) * row + (x + from) * 4, popup->data() + (static_cast<size_t>(r) * pw + from) * 4,
+                      static_cast<size_t>(to - from) * 4);
+    }
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    Word(s, 2 * n);
+    Word(at_ + 16, slot);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    Word(at_ + 20, n);
+  }
+
+ private:
+  Pictures(std::string name, int w, int h) : name_(std::move(name)), w_(w), h_(h) {
+    size_ = kHeader + kSlots * (kSlotHeader + Bytes());
+  }
+  size_t Bytes() const { return static_cast<size_t>(w_) * h_ * 4; }
+  static void Word(unsigned char* p, uint32_t v) { *reinterpret_cast<volatile uint32_t*>(p) = v; }
+  bool Open() {
+#if defined(_WIN32)
+    map_ = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(size_), name_.c_str());
+    if (!map_ || GetLastError() == ERROR_ALREADY_EXISTS) return false;
+    at_ = static_cast<unsigned char*>(MapViewOfFile(map_, FILE_MAP_ALL_ACCESS, 0, 0, size_));
+    if (!at_) return false;
+#else
+    int fd = open(name_.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
+    if (fd < 0) return false;
+    named_ = true;
+    // all of it reserved now: a full /dev/shm fails here, not with a signal at the first write
+    if (posix_fallocate(fd, 0, static_cast<off_t>(size_)) != 0) { close(fd); return false; }
+    void* m = mmap(nullptr, size_, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (m == MAP_FAILED) return false;
+    at_ = static_cast<unsigned char*>(m);
+#endif
+    Word(at_ + 4, w_);
+    Word(at_ + 8, h_);
+    Word(at_ + 12, kSlots);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    Word(at_, kMagic);
+    return true;
+  }
+  std::string name_;
+  int w_, h_;
+  size_t size_ = 0;
+  unsigned char* at_ = nullptr;
+  uint32_t count_ = 0;
+#if defined(_WIN32)
+  HANDLE map_ = nullptr;
+#else
+  bool named_ = false;
+#endif
+};
+
 class Page;
 std::map<std::string, CefRefPtr<CefBrowser>> pages;   // UI thread only
 bool quitting = false;
@@ -214,7 +323,17 @@ void QuitIfDone() {
 
 class Page : public CefClient, public CefRenderHandler, public CefLifeSpanHandler, public CefAudioHandler {
  public:
-  Page(std::string key, int w, int h) : key_(std::move(key)), w_(w), h_(h) {}
+  Page(std::string key, int w, int h, std::unique_ptr<Pictures> pictures)
+      : key_(std::move(key)), w_(w), h_(h), pictures_(std::move(pictures)), view_(static_cast<size_t>(w) * h * 4, 255) {}
+  void Mapped() { if (pictures_) pictures_->Forget(); }
+  void Zoom(CefRefPtr<CefBrowser> browser, int percent) {
+    float z = percent / 100.f;
+    if (z == zoom_) return;
+    zoom_ = z;
+    browser->GetHost()->NotifyScreenInfoChanged();
+    browser->GetHost()->WasResized();
+    browser->GetHost()->Invalidate(PET_VIEW);
+  }
   CefRefPtr<CefRenderHandler> GetRenderHandler() override { return this; }
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefAudioHandler> GetAudioHandler() override { return this; }
@@ -245,9 +364,42 @@ class Page : public CefClient, public CefRenderHandler, public CefLifeSpanHandle
   void OnAudioStreamStopped(CefRefPtr<CefBrowser>) override { Say("audioend " + key_); }
   void OnAudioStreamError(CefRefPtr<CefBrowser>, const CefString&) override { Say("audioend " + key_); }
 
-  void GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) override { rect = CefRect(0, 0, w_, h_); }
-  // the mod takes its pictures over DevTools (Page.startScreencast), not from here
-  void OnPaint(CefRefPtr<CefBrowser>, PaintElementType, const RectList&, const void*, int, int) override {}
+  // the page's size in CSS pixels, and how many picture pixels one is
+  void GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) override {
+    rect = CefRect(0, 0, static_cast<int>(std::lround(w_ / zoom_)), static_cast<int>(std::lround(h_ / zoom_)));
+  }
+  bool GetScreenInfo(CefRefPtr<CefBrowser> browser, CefScreenInfo& info) override {
+    CefRect view;
+    GetViewRect(browser, view);
+    info.device_scale_factor = zoom_;
+    info.depth = 24;
+    info.depth_per_component = 8;
+    info.rect = info.available_rect = view;
+    return true;
+  }
+  // the page as Chromium painted it, into the shared memory (a drop-down list comes as a picture of its own)
+  void OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&, const void* buffer, int width, int height) override {
+    if (!pictures_ || width <= 0 || height <= 0) return;
+    const unsigned char* from = static_cast<const unsigned char*>(buffer);
+    if (type == PET_POPUP) {
+      popup_.assign(from, from + static_cast<size_t>(width) * height * 4);
+      popup_w_ = width;
+      popup_h_ = height;
+    } else {
+      size_t row = static_cast<size_t>(w_) * 4, in = static_cast<size_t>(width) * 4;
+      for (int r = 0; r < h_ && r < height; r++) std::memcpy(view_.data() + r * row, from + r * in, std::min(row, in));
+    }
+    Publish();
+  }
+  void OnPopupShow(CefRefPtr<CefBrowser> browser, bool show) override {
+    popup_shown_ = show;
+    if (!show) {
+      popup_.clear();
+      Publish();
+      browser->GetHost()->Invalidate(PET_VIEW);
+    }
+  }
+  void OnPopupSize(CefRefPtr<CefBrowser>, const CefRect& rect) override { popup_at_ = rect; }
 
   // a popup (target=_blank, window.open): never a window of its own, the mod is told
   bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString& target_url,
@@ -264,14 +416,27 @@ class Page : public CefClient, public CefRenderHandler, public CefLifeSpanHandle
     Say("made " + key_);
   }
   void OnBeforeClose(CefRefPtr<CefBrowser>) override {
+    pictures_.reset();
     pages.erase(key_);
     Say("closed " + key_);
     QuitIfDone();
   }
 
  private:
+  void Publish() {
+    if (!pictures_) return;
+    bool popup = popup_shown_ && !popup_.empty();
+    pictures_->Publish(view_, popup ? &popup_ : nullptr, static_cast<int>(std::lround(popup_at_.x * zoom_)),
+                       static_cast<int>(std::lround(popup_at_.y * zoom_)), popup_w_, popup_h_);
+  }
   std::string key_;
   int w_, h_;
+  std::unique_ptr<Pictures> pictures_;
+  std::vector<unsigned char> view_, popup_;   // top row first, as CEF gives them
+  bool popup_shown_ = false;
+  CefRect popup_at_;                          // in the page's CSS pixels
+  int popup_w_ = 0, popup_h_ = 0;
+  float zoom_ = 1.f;
   int channels_ = 0, rate_ = 48000;   // the sound's (set before its packets)
   std::vector<unsigned char> pcm_;    // CEF's audio thread only
   IMPLEMENT_REFCOUNTING(Page);
@@ -282,14 +447,33 @@ void Command(const std::string& line) {
   std::string verb, key;
   in >> verb >> key;
   if (verb == "new") {
-    int w = 1024, h = 576;
-    in >> w >> h;
-    if (key.empty() || pages.count(key) || w < 16 || h < 16 || w > 4096 || h > 4096) { Say("error new " + key); return; }
+    int w = 0, h = 0, rate = 30;
+    std::string memory;
+    in >> w >> h >> rate >> std::ws;
+    std::getline(in, memory);
+    if (key.empty() || pages.count(key) || w < 16 || h < 16 || w > 4096 || h > 4096 || memory.empty()) { Say("error new " + key); return; }
+    std::unique_ptr<Pictures> pictures = Pictures::Make(memory, w, h);
+    if (!pictures) { Say("error memory " + key); return; }
     CefWindowInfo wi;
     wi.SetAsWindowless(kNullWindowHandle);
     CefBrowserSettings bs;
-    bs.windowless_frame_rate = 30;
-    CefBrowserHost::CreateBrowser(wi, new Page(key, w, h), "about:blank#tvb=" + key, bs, nullptr, nullptr);
+    bs.windowless_frame_rate = rate < 1 ? 1 : rate > 60 ? 60 : rate;
+    bs.background_color = CefColorSetARGB(255, 255, 255, 255);
+    CefBrowserHost::CreateBrowser(wi, new Page(key, w, h, std::move(pictures)), "about:blank#tvb=" + key, bs, nullptr, nullptr);
+  } else if (verb == "rate") {
+    int rate = 30;
+    in >> rate;
+    auto it = pages.find(key);
+    if (it != pages.end()) it->second->GetHost()->SetWindowlessFrameRate(rate < 1 ? 1 : rate > 60 ? 60 : rate);
+  } else if (verb == "zoom") {
+    int percent = 100;
+    in >> percent;
+    auto it = pages.find(key);
+    if (it != pages.end() && percent >= 25 && percent <= 500)
+      static_cast<Page*>(it->second->GetHost()->GetClient().get())->Zoom(it->second, percent);
+  } else if (verb == "mapped") {
+    auto it = pages.find(key);
+    if (it != pages.end()) static_cast<Page*>(it->second->GetHost()->GetClient().get())->Mapped();
   } else if (verb == "close") {
     auto it = pages.find(key);
     if (it != pages.end()) { CefRefPtr<CefBrowser> b = it->second; b->GetHost()->CloseBrowser(true); }

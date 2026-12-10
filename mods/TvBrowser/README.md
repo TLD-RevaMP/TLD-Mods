@@ -40,8 +40,12 @@ A page's sound comes from its TV, as a sound in the game: quieter farther away (
 own volume. The browser plays nothing itself; `tvbrowser-host` gets each page's sound from CEF and passes it to the
 mod (`Sound.cs`). Like the picture, each machine plays its own page's sound.
 
+The picture is not compressed or streamed on its way: `tvbrowser-host` writes each frame Chromium paints, raw, into
+shared memory that the mod reads straight onto the TV's texture (a file in `/dev/shm` under Proton, a named mapping on
+Windows). A page that doesn't change costs nothing.
+
 Settings (`BepInEx/config/tldrevamp.tvbrowser.cfg`): the key, the pointer's speed, how close you must be, how far away a TV keeps its page
-open (25 m), the picture rate (30 a second at most) and quality, the search address, and the sound's volume and how
+open (25 m), the picture rate (30 a second by default, up to 60), the search address, and the sound's volume and how
 far away a TV is heard.
 
 ### YouTube
@@ -96,6 +100,7 @@ TV's copy. Replays are local files, but they do hold those pictures of whatever 
 | `Host/` | `tvbrowser-host` (C++ on CEF) and how it is built (`build.sh` for Linux, `build-windows.sh` with mingw-w64 for Windows); `linux-x64/` and `windows-x64/` are the builds the DLL carries |
 | `Cdp.cs`, `Json.cs` | The DevTools protocol over a WebSocket of its own (no libraries) |
 | `Tab.cs`, `PageInput.cs` | One TV's page: picture, addresses, keys and the wheel as DevTools input |
+| `Pictures.cs` | The shared memory a page's pictures are read from (unit tested) |
 | `Pages.cs` | The F2 link-hints script and the start page |
 | `ReplayTv.cs` | The replay channel |
 | `Sound.cs` | A page's sound, played from its TV |

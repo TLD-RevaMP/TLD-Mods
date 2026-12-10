@@ -331,6 +331,7 @@ namespace TvBrowser
             try
             {
                 string token = Guid.NewGuid().ToString("N");
+                _memoryId = Guid.NewGuid().ToString("N").Substring(0, 12);
                 string args = "--tvb-control=" + ((IPEndPoint)listener.LocalEndpoint).Port + ":" + token +
                               " --remote-debugging-port=" + port + " --remote-debugging-address=127.0.0.1 --lang=en-US" + CommonArgs;
                 if (Linux)
@@ -579,8 +580,36 @@ namespace TvBrowser
         {
             string key = "tv" + (++_pageNo);
             HostPages[key] = t;
-            HostSend("new " + key + " " + Tab.Width + " " + Tab.Height);
+            HostSend("new " + key + " " + Tab.Width + " " + Tab.Height + " " + Plugin.Fps.Value + " " + MemoryName(key));
             return key;
+        }
+
+        /// Where a page's pictures are: under Proton a file in /dev/shm (memory, seen by the game and by the Linux
+        /// browser alike), on Windows a named mapping. Unique to this game's browser.
+        private static string MemoryName(string key) => (Linux ? "/dev/shm/tvbrowser-" : "Local\\tvbrowser-") + _memoryId + "-" + key;
+        private static string _memoryId = "";
+
+        private static void MapPictures(string key, Tab tab)
+        {
+            try
+            {
+                string name = MemoryName(key);
+                var pictures = Linux ? Pictures.Open(DosName(name) ?? throw new System.IO.IOException("Wine didn't give the memory's path"), null, Tab.Width, Tab.Height)
+                                     : Pictures.Open(null, name, Tab.Width, Tab.Height);
+                tab.Pictured(pictures, Plugin.Fps.Value);
+                HostSend("mapped " + key);
+            }
+            catch (Exception e) { Fail("the browser's pictures can't be read: " + e.Message); }
+        }
+
+        internal static void SetZoom(Tab t, int percent)
+        {
+            if (t.Key != null) HostSend("zoom " + t.Key + " " + percent);
+        }
+
+        internal static void SetRate(Tab t, int rate)
+        {
+            if (t.Key != null) HostSend("rate " + t.Key + " " + rate);
         }
 
         private static void HostSend(string line)
@@ -605,7 +634,9 @@ namespace TvBrowser
             switch (parts[0])
             {
                 case "made":
-                    if (tab != null) FindTarget(key, tab, 0);
+                    if (tab == null) break;
+                    MapPictures(key, tab);
+                    if (Connection != null) FindTarget(key, tab, 0);
                     break;
                 case "closed":
                     HostPages.Remove(key);
@@ -681,6 +712,6 @@ namespace TvBrowser
 
         public static string Describe() =>
             $"{Now}{(Status.Length > 0 ? " (" + Status + ")" : "")}, {(Linux ? "linux" : "windows")}, tabs {Tabs.Count}, starts {Starts}, wine {UnderWine}, installed {Installed}, " +
-            $"process {ProcessMB} MB, sent {Connection?.Sent ?? 0}, received {Connection?.Received ?? 0}, pictures {(Connection?.PictureBytes ?? 0) / 1024} KB";
+            $"process {ProcessMB} MB, sent {Connection?.Sent ?? 0}, received {Connection?.Received ?? 0}";
     }
 }

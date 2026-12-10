@@ -23,6 +23,7 @@ static class TvBrowserCoreTest
         Mouse();
         JsonRoundTrip();
         Unpacking();
+        PictureMemory();
         Sound_();
         Console.WriteLine("TV Browser core: " + checks + " checks passed");
         return 0;
@@ -170,6 +171,42 @@ static class TvBrowserCoreTest
             Check(Sound.For(key) != b, "a forgotten page's buffer is gone");
             Sound.Clear();
         }
+    }
+
+    // the reader of the picture memory, over memory laid out as tvbrowser-host writes it
+    static void PictureMemory()
+    {
+        const int w = 4, h = 2, bytes = w * h * 4;
+        int size = TvBrowser.Pictures.Header + TvBrowser.Pictures.Slots * (TvBrowser.Pictures.SlotHeader + bytes);
+        var at = System.Runtime.InteropServices.Marshal.AllocHGlobal(size);
+        try
+        {
+            for (int i = 0; i < size; i += 4) System.Runtime.InteropServices.Marshal.WriteInt32(at, i, 0);
+            void Word(int off, int v) => System.Runtime.InteropServices.Marshal.WriteInt32(at, off, v);
+            void Publish(int n, byte fill, bool half = false)
+            {
+                int slot = n % 3, from = 64 + slot * (16 + bytes);
+                Word(from, 2 * n - 1);
+                for (int i = 0; i < bytes; i++) System.Runtime.InteropServices.Marshal.WriteByte(at, from + 16 + i, fill);
+                if (!half) Word(from, 2 * n);
+                Word(16, slot); Word(20, n);
+            }
+            Word(0, TvBrowser.Pictures.Magic); Word(4, w); Word(8, h); Word(12, 3);
+            Check(TvBrowser.Pictures.Fits(at, w, h) && !TvBrowser.Pictures.Fits(at, w + 1, h), "the picture memory's layout is checked");
+            var into = new byte[bytes];
+            int last = 0;
+            Check(!TvBrowser.Pictures.Read(at, bytes, ref last, into), "no picture yet");
+            Publish(1, 7);
+            Check(TvBrowser.Pictures.Read(at, bytes, ref last, into) && into[0] == 7 && into[bytes - 1] == 7, "the first picture is read");
+            Check(!TvBrowser.Pictures.Read(at, bytes, ref last, into), "and only once");
+            Publish(2, 8); Publish(3, 9);
+            Check(TvBrowser.Pictures.Read(at, bytes, ref last, into) && into[0] == 9, "the newest of two");
+            Publish(4, 10, half: true);
+            Check(!TvBrowser.Pictures.Read(at, bytes, ref last, into) && into[0] == 9, "one still being written is left");
+            Publish(5, 11);
+            Check(TvBrowser.Pictures.Read(at, bytes, ref last, into) && into[0] == 11 && !TvBrowser.Pictures.Read(at, bytes, ref last, new byte[3]), "then the next one");
+        }
+        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(at); }
     }
 
     static void Unpacking()

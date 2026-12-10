@@ -5,7 +5,8 @@ using UnityEngine;
 namespace TvBrowser
 {
     /// One TV's page in the browser (a target of its own, attached in flat mode): where it is, what it looks like (the
-    /// screencast, as a texture), and what goes into it (keys, the wheel, addresses). Main thread only.
+    /// pictures tvbrowser-host paints into shared memory, as a texture), and what goes into it (keys, the wheel,
+    /// addresses). Main thread only.
     internal sealed class Tab
     {
         /// The page's size in CSS pixels. Fixed, the same on every machine, so a page lays out the same everywhere and
@@ -35,13 +36,15 @@ namespace TvBrowser
         public int Zoom = 100;             // percent (Zooms.Levels)
         public string Selection;           // the page's selected text at the last Copy (null: none asked)
 
-        private byte[] _picture; private float _askAt; private readonly Queue<int> _unasked = new Queue<int>();   // pictures not yet acknowledged
+        private Pictures _pictures;             // the page's picture memory
+        private byte[] _page, _shown;           // the last picture, and it with the pointer on it
+        private int _rate;                      // the picture rate the browser was last told
         private string _homeHtml;
         private readonly List<string> _pendingScript = new List<string>();
 
         public Tab(TvScreen screen) { Screen = screen; }
 
-        /// The page is made (Browser, once it runs): its size, the blocked addresses, the hints script, the pictures.
+        /// The page is made (Browser, once it runs): the blocked addresses, the hints script.
         internal void Create()
         {
             var cdp = Browser.Connection;
@@ -75,11 +78,9 @@ namespace TvBrowser
             Send("Network.enable");
             Send("Network.setBlockedURLs", Address.BlockArgs());
             Send("Fetch.enable", Address.FetchArgs());
-            Metrics();
-            Send("Emulation.setDefaultBackgroundColorOverride", Json.O("color", Json.O("r", 255, "g", 255, "b", 255, "a", 1)));
+            if (Zoom != 100) Browser.SetZoom(this, Zoom);
             Send("Page.addScriptToEvaluateOnNewDocument", Json.O("source", HintsScript.Source));
             Send("Runtime.evaluate", Json.O("expression", HintsScript.Source));
-            Send("Page.startScreencast", Json.O("format", "jpeg", "quality", Plugin.Quality.Value, "maxWidth", Width, "maxHeight", Height, "everyNthFrame", 1));
             Screen.TabReady(this);
         }
 
@@ -94,11 +95,6 @@ namespace TvBrowser
         {
             switch (m.Method)
             {
-                case "Page.screencastFrame":
-                    // the newest only: one waiting picture. The browser sends only a couple ahead of the acknowledgements,
-                    // which Tick gives one at a time on the picture rate's clock
-                    _picture = m.Picture; _unasked.Enqueue(Json.Int(m.Params, "sessionId"));
-                    break;
                 case "Page.frameNavigated":
                 {
                     var f = Json.Obj(m.Params, "frame");
@@ -125,34 +121,28 @@ namespace TvBrowser
             }
         }
 
-        private void Ack()
+        /// tvbrowser-host made the page, with its picture memory.
+        internal void Pictured(Pictures pictures, int rate)
         {
-            if (_unasked.Count > 0) Send("Page.screencastFrameAck", Json.O("sessionId", _unasked.Dequeue()));
+            if (Closed) { pictures.Dispose(); return; }
+            _pictures?.Dispose();
+            _pictures = pictures; _rate = rate;
         }
 
-        /// The next picture asked for at most Plugin.Fps a second, and the waiting one onto the texture as it comes (the
-        /// browser waits for the acknowledgement, so a TV that shows nothing new costs nothing). The asking is not tied to
-        /// the drawing: asking only after drawing added the round trip to every wait (10 pictures a second for 15).
+        /// The browser's newest picture onto the texture, with the pointer. The browser paints at most Plugin.Fps times a
+        /// second, and only when the page changes: a still page costs nothing.
         internal void Tick()
         {
-            float now = Time.realtimeSinceStartup, every = 1f / Mathf.Max(1, Plugin.Fps.Value);
-            // half a game frame early counts as due: waiting for the next one would lose a whole frame every time
-            if (_unasked.Count > 0 && now + Time.unscaledDeltaTime * 0.5f >= _askAt)
-            {
-                Ack();
-                _askAt = Mathf.Max(_askAt + every, now);
-            }
-            if (_picture == null)
-            {
-                // no new picture, but the pointer moved (or went): drawn again on the last one
-                if (Texture != null && now - _drawnAt >= every && CursorChanged()) { _drawnAt = now; DrawCursor(false); }
-                return;
-            }
-            if (Texture == null) { Texture = new Texture2D(2, 2, TextureFormat.RGB24, false) { name = "TvBrowserPage", wrapMode = TextureWrapMode.Clamp }; }
-            bool loaded = Texture.LoadImage(_picture, false);
-            if (loaded) { Frames++; FrameAt = _drawnAt = now; }
-            _picture = null;
-            if (loaded) DrawCursor(true);
+            if (_pictures == null) return;
+            if (Plugin.Fps.Value != _rate) { _rate = Plugin.Fps.Value; Browser.SetRate(this, _rate); }
+            if (_page == null) { _page = new byte[Width * Height * 4]; _shown = new byte[_page.Length]; }
+            bool fresh = _pictures.Read(_page);
+            if (fresh) { Frames++; FrameAt = Time.realtimeSinceStartup; }
+            // no new picture, but the pointer moved (or went): drawn again on the last one
+            else if (Texture == null || !CursorChanged()) return;
+            if (Texture == null) Texture = new Texture2D(Width, Height, TextureFormat.BGRA32, false) { name = "TvBrowserPage", wrapMode = TextureWrapMode.Clamp };
+            Texture.LoadRawTextureData(WithCursor());
+            Texture.Apply(false);
         }
 
         // ------------------------------------------------------------------ the pointer on the picture
@@ -167,48 +157,35 @@ namespace TvBrowser
             "1221221", "121 1221", "11  1221", "1    1221", "     1221", "      11",
         };
         private const int Scale = 2, ArrowW = 11 * Scale, ArrowH = 17 * Scale;
-        private Color[] _under;
-        private RectInt _underAt;
         private bool _cursorOn;
         private int _cursorX = -1, _cursorY = -1;
-        private float _drawnAt = -100f;
 
         private bool CursorWanted => Time.realtimeSinceStartup - PointerAt < PointerShowSeconds || Pointer.Held != 0;
 
         private bool CursorChanged() => CursorWanted != _cursorOn || _cursorOn && (_cursorX != Pointer.X || _cursorY != Pointer.Y);
 
-        /// The pointer into the texture (the browser's pictures have none), so every machine shows where the player at
-        /// the keyboard points. On a fresh picture it is only drawn; on an old one what was under it goes back first.
-        private void DrawCursor(bool fresh)
+        /// The picture with the pointer drawn into it (the browser's pictures have none), so every machine shows where
+        /// the player at the keyboard points.
+        private byte[] WithCursor()
         {
-            var tex = Texture;
-            if (tex == null) return;
-            if (!fresh && _cursorOn && _under != null) tex.SetPixels(_underAt.x, _underAt.y, _underAt.width, _underAt.height, _under);
-            _cursorOn = false;
-            if (CursorWanted)
-            {
-                int w = tex.width, h = tex.height;
-                int px = Pointer.X * w / Command.ScreenWidth, py = Pointer.Y * h / Command.ScreenHeight;
-                // the arrow's box on the texture (its rows run bottom up: the page's top is the texture's last row)
-                int x0 = px, x1 = Mathf.Min(w, px + ArrowW), yTop = h - 1 - py, y0 = Mathf.Max(0, yTop - ArrowH + 1);
-                if (x1 > x0 && yTop >= y0 && yTop < h)
+            _cursorOn = CursorWanted;
+            if (!_cursorOn) return _page;
+            _cursorX = Pointer.X; _cursorY = Pointer.Y;
+            Buffer.BlockCopy(_page, 0, _shown, 0, _page.Length);
+            int px = Pointer.X * Width / Command.ScreenWidth, py = Pointer.Y * Height / Command.ScreenHeight;
+            for (int dy = 0; dy < ArrowH; dy++)
+                for (int dx = 0; dx < ArrowW; dx++)
                 {
-                    _underAt = new RectInt(x0, y0, x1 - x0, yTop - y0 + 1);
-                    _under = tex.GetPixels(x0, y0, _underAt.width, _underAt.height);
-                    var block = (Color[])_under.Clone();
-                    for (int by = 0; by < _underAt.height; by++)
-                        for (int bx = 0; bx < _underAt.width; bx++)
-                        {
-                            int row = (yTop - (y0 + by)) / Scale, col = bx / Scale;
-                            char dot = row < Arrow.Length && col < Arrow[row].Length ? Arrow[row][col] : ' ';
-                            if (dot == '1') block[by * _underAt.width + bx] = Color.black;
-                            else if (dot == '2') block[by * _underAt.width + bx] = Color.white;
-                        }
-                    tex.SetPixels(x0, y0, _underAt.width, _underAt.height, block);
-                    _cursorOn = true; _cursorX = Pointer.X; _cursorY = Pointer.Y;
+                    int row = dy / Scale, col = dx / Scale;
+                    char dot = row < Arrow.Length && col < Arrow[row].Length ? Arrow[row][col] : ' ';
+                    // the rows run bottom up: the page's top is the picture's last row
+                    int x = px + dx, y = Height - 1 - py - dy;
+                    if (dot != '1' && dot != '2' || x < 0 || x >= Width || y < 0 || y >= Height) continue;
+                    int at = (y * Width + x) * 4;
+                    _shown[at] = _shown[at + 1] = _shown[at + 2] = dot == '1' ? (byte)0 : (byte)255;
+                    _shown[at + 3] = 255;
                 }
-            }
-            tex.Apply(false);
+            return _shown;
         }
 
         // ------------------------------------------------------------------ going places
@@ -281,19 +258,13 @@ namespace TvBrowser
             foreach (var (method, args) in PageInput.Events(c, Pointer, Zoom / 100f)) Send(method, args);
         }
 
-        /// The page at a zoom: it lays out in fewer (or more) CSS pixels and is drawn larger (or smaller), so the
+        /// The page at a zoom: it lays out in fewer (or more) CSS pixels and is painted larger (or smaller), so the
         /// picture stays Width x Height. As Chrome's zoom; every machine at the same zoom lays the page out alike.
         public void SetZoom(int percent)
         {
             if (!Zooms.Valid(percent) || percent == Zoom) return;
             Zoom = percent;
-            Metrics();
-        }
-
-        private void Metrics()
-        {
-            float z = Zoom / 100f;
-            Send("Emulation.setDeviceMetricsOverride", Json.O("width", (int)Math.Round(Width / z), "height", (int)Math.Round(Height / z), "deviceScaleFactor", z, "mobile", false));
+            Browser.SetZoom(this, percent);
         }
 
         /// The page's selected text, for the clipboard (this machine only): `got` gets it, or "" when nothing is selected.
@@ -315,7 +286,8 @@ namespace TvBrowser
             Closed = true;
             Browser.ClosePage(this);
             if (Texture != null) UnityEngine.Object.Destroy(Texture);
-            Texture = null; Session = null; _picture = null;
+            _pictures?.Dispose();
+            Texture = null; Session = null; _pictures = null; _page = _shown = null;
         }
     }
 }

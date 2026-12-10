@@ -8,6 +8,7 @@
     <Compile Include="../mods/TvBrowser/Bzip2.cs" />
     <Compile Include="../mods/TvBrowser/Tar.cs" />
     <Compile Include="../mods/TvBrowser/Sound.cs" />
+    <Compile Include="../mods/TvBrowser/Pictures.cs" />
     <Compile Include="$(RevampDir)/src/TLDRevamp.Multiplayer/Records.cs" />
   </ItemGroup>
 </Project>

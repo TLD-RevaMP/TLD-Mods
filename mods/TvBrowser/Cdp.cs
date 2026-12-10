@@ -12,7 +12,6 @@ namespace TvBrowser
     /// The connection to the browser: the Chrome DevTools Protocol over one WebSocket on 127.0.0.1 (RFC 6455, text
     /// frames, no extensions; a few hundred lines, so nothing of Mono's WebSocket stack is needed under Proton).
     /// Commands carry ids; replies and events are read on a worker thread and handed to the main thread (Pump).
-    /// A screencast frame's picture is decoded from base64 on the worker, so the main thread only uploads it.
     internal sealed class Cdp : IDisposable
     {
         internal sealed class Message
@@ -20,7 +19,6 @@ namespace TvBrowser
             public int Id;                            // a reply's command id (0: an event)
             public string Method, Session;            // an event
             public Dictionary<string, object> Params, Result, Error;
-            public byte[] Picture;                    // Page.screencastFrame: the JPEG
         }
 
         private readonly TcpClient _tcp;
@@ -33,8 +31,8 @@ namespace TvBrowser
         private volatile bool _closed;
         public string Problem;
         public bool Open => !_closed;
-        /// Counters for the status line: messages in and out, picture bytes in.
-        public long Sent, Received, PictureBytes;
+        /// Counters for the status line: messages in and out.
+        public long Sent, Received;
 
         private Cdp(TcpClient tcp, string path)
         {
@@ -191,13 +189,6 @@ namespace TvBrowser
             if (!(Json.Parse(text) is Dictionary<string, object> o)) return;
             var m = new Message { Id = Json.Int(o, "id"), Method = Json.Str(o, "method"), Session = Json.Str(o, "sessionId"),
                                   Params = Json.Obj(o, "params"), Result = Json.Obj(o, "result"), Error = Json.Obj(o, "error") };
-            if (m.Method == "Page.screencastFrame" && m.Params != null)
-            {
-                string data = Json.Str(m.Params, "data");
-                try { m.Picture = data != null ? Convert.FromBase64String(data) : null; } catch (FormatException) { m.Picture = null; }
-                m.Params.Remove("data");
-                if (m.Picture != null) PictureBytes += m.Picture.Length;
-            }
             _in.Enqueue(m);
         }
 
