@@ -35,7 +35,7 @@ namespace TvBrowser
         public int Zoom = 100;             // percent (Zooms.Levels)
         public string Selection;           // the page's selected text at the last Copy (null: none asked)
 
-        private byte[] _picture; private int _pictureSession; private bool _decoding;
+        private byte[] _picture; private float _askAt; private readonly Queue<int> _unasked = new Queue<int>();   // pictures not yet acknowledged
         private string _homeHtml;
         private readonly List<string> _pendingScript = new List<string>();
 
@@ -95,10 +95,9 @@ namespace TvBrowser
             switch (m.Method)
             {
                 case "Page.screencastFrame":
-                    // the newest only: one waiting picture, the browser sends the next once this one is acknowledged
-                    if (_picture != null && !_decoding) Ack();
-                    _picture = m.Picture; _pictureSession = Json.Int(m.Params, "sessionId");
-                    if (_picture == null) Ack();
+                    // the newest only: one waiting picture. The browser sends only a couple ahead of the acknowledgements,
+                    // which Tick gives one at a time on the picture rate's clock
+                    _picture = m.Picture; _unasked.Enqueue(Json.Int(m.Params, "sessionId"));
                     break;
                 case "Page.frameNavigated":
                 {
@@ -128,29 +127,31 @@ namespace TvBrowser
 
         private void Ack()
         {
-            if (_pictureSession != 0) Send("Page.screencastFrameAck", Json.O("sessionId", _pictureSession));
-            _pictureSession = 0;
+            if (_unasked.Count > 0) Send("Page.screencastFrameAck", Json.O("sessionId", _unasked.Dequeue()));
         }
 
-        /// The waiting picture onto the texture, at most Plugin.Fps a second (the browser waits for the acknowledgement,
-        /// so a TV that shows nothing new costs nothing).
+        /// The next picture asked for at most Plugin.Fps a second, and the waiting one onto the texture as it comes (the
+        /// browser waits for the acknowledgement, so a TV that shows nothing new costs nothing). The asking is not tied to
+        /// the drawing: asking only after drawing added the round trip to every wait (10 pictures a second for 15).
         internal void Tick()
         {
-            float now = Time.realtimeSinceStartup;
-            if (now - _drawnAt < 1f / Mathf.Max(1, Plugin.Fps.Value)) return;
+            float now = Time.realtimeSinceStartup, every = 1f / Mathf.Max(1, Plugin.Fps.Value);
+            // half a game frame early counts as due: waiting for the next one would lose a whole frame every time
+            if (_unasked.Count > 0 && now + Time.unscaledDeltaTime * 0.5f >= _askAt)
+            {
+                Ack();
+                _askAt = Mathf.Max(_askAt + every, now);
+            }
             if (_picture == null)
             {
                 // no new picture, but the pointer moved (or went): drawn again on the last one
-                if (Texture != null && CursorChanged()) { _drawnAt = now; DrawCursor(false); }
+                if (Texture != null && now - _drawnAt >= every && CursorChanged()) { _drawnAt = now; DrawCursor(false); }
                 return;
             }
             if (Texture == null) { Texture = new Texture2D(2, 2, TextureFormat.RGB24, false) { name = "TvBrowserPage", wrapMode = TextureWrapMode.Clamp }; }
-            _decoding = true;
-            bool loaded = false;
-            try { if (loaded = Texture.LoadImage(_picture, false)) { Frames++; FrameAt = _drawnAt = now; } }
-            finally { _decoding = false; }
+            bool loaded = Texture.LoadImage(_picture, false);
+            if (loaded) { Frames++; FrameAt = _drawnAt = now; }
             _picture = null;
-            Ack();
             if (loaded) DrawCursor(true);
         }
 

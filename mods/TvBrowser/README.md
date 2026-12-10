@@ -41,7 +41,7 @@ own volume. The browser plays nothing itself; `tvbrowser-host` gets each page's 
 mod (`Sound.cs`). Like the picture, each machine plays its own page's sound.
 
 Settings (`BepInEx/config/tldrevamp.tvbrowser.cfg`): the key, the pointer's speed, how close you must be, how far away a TV keeps its page
-open (25 m), the picture rate (15 a second at most) and quality, the search address, and the sound's volume and how
+open (25 m), the picture rate (30 a second at most) and quality, the search address, and the sound's volume and how
 far away a TV is heard.
 
 ### YouTube
