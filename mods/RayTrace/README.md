@@ -1,5 +1,8 @@
 # RayTrace
 
+> **Not maintained.** RayTrace was made as a joke and is no longer maintained: no fixes, updates or support, and
+> it isn't tested with new RevaMP or game versions. Use it as it is, or not at all.
+
 Mod that enables ray tracing to achieve true AAA slop in The Long Drive, made as a joke. We do not recommend using
 this mod, as it's not worth it for the performance loss.
 
