@@ -120,8 +120,11 @@ static class HeadUnitScreenTest
         var dl = Base(ScreenModel.View.Tools, 1); dl.ToolsDownloading = true; dl.ToolsStatus = "downloading ffmpeg (54 of 80 MB)"; dl.Progress = 0.64f;
         yield return ("tools_downloading", dl);
 
-        var nav = Base(ScreenModel.View.Nav, 2, Amber, "KESTREL RX PRO"); nav.Scale = "250 M"; nav.North = 325;
+        var nav = Base(ScreenModel.View.Nav, 2, Amber, "KESTREL RX PRO"); nav.Driven = "4213"; nav.North = 325;
         yield return ("nav_amber", nav);
+        var far = Base(ScreenModel.View.Nav, 2, Green, "VOLTLINE DH-2 WIDE"); far.Driven = "12345"; far.North = 90;
+        yield return ("nav_far_green", far);
+        yield return ("nav_unknown", Base(ScreenModel.View.Nav, 2));
 
         yield return ("wake_green", Base(ScreenModel.View.Wake, 0, Green, "VOLTLINE DH-2 WIDE"));
 
@@ -153,6 +156,15 @@ static class HeadUnitScreenTest
             for (int y = 80; y < 200; y++) for (int x = Screens.FreqRight + 1; x < 428; x++) if (crt.I[y * Crt.W + x] != 0) clear = false;
             Check(clear, $"{name}: the frequency {m.Freq} {m.Unit} stays out of the station list");
             Check(crt.Texts.Contains(Crt.Plain(m.Freq)), $"{name}: the whole frequency {m.Freq} drawn");
+        }
+        if (m.Screen == ScreenModel.View.Nav)
+        {
+            // the km driven fits its column, beside the map
+            Check(m.Driven.Length == 0 || crt.Texts.Contains(m.Driven), $"{name}: the whole {m.Driven} km drawn");
+            Check(m.Driven.Length > 0 || !crt.Texts.Contains("KM"), $"{name}: no KM without a count");
+            bool inside = true;
+            for (int y = 0; y < Crt.H; y++) for (int x = 98; x < 700; x++) if (crt.I[y * Crt.W + x] != 0) inside = false;
+            Check(inside, $"{name}: nothing drawn over the map");
         }
         var ids = new HashSet<string>();
         foreach (var b in l.Buttons)
