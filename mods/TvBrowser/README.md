@@ -45,7 +45,7 @@ shared memory that the mod reads straight onto the TV's texture (a file in `/dev
 Windows). A page that doesn't change costs nothing.
 
 Settings (`BepInEx/config/tldrevamp.tvbrowser.cfg`): the key, the pointer's speed, how close you must be, how far away a TV keeps its page
-open (25 m), the picture rate (30 a second by default, up to 60), the search address, and the sound's volume and how
+open (25 m), the picture rate (60 a second by default), the search address, and the sound's volume and how
 far away a TV is heard.
 
 ### YouTube

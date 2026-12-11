@@ -131,6 +131,9 @@ namespace TvBrowser
 
         /// The browser's newest picture onto the texture, with the pointer. The browser paints at most Plugin.Fps times a
         /// second, and only when the page changes: a still page costs nothing.
+        /// Pictures the browser has painted for this page so far (shown or not; for tests).
+        public int Painted => _pictures?.Count ?? 0;
+
         internal void Tick()
         {
             if (_pictures == null) return;

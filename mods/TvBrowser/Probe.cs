@@ -33,7 +33,8 @@ namespace TvBrowser
                 "sound", tv.Speaker != null, "heard", tv.Speaker?.Buffer?.Received ?? 0, "played", tv.Speaker?.Buffer?.Played ?? 0,
                 "level", tv.Speaker?.Buffer?.Level ?? 0f, "out", tv.Speaker?.Buffer?.Out ?? 0f, "underruns", tv.Speaker?.Buffer?.Underruns ?? 0, "skipped", tv.Speaker?.Buffer?.Dropped ?? 0,
                 "volume", tv.Speaker != null ? tv.Speaker.Src.volume : 0f, "virtual", tv.Speaker != null && tv.Speaker.Src.isVirtual,
-                "playing", tv.Speaker != null && tv.Speaker.Src.isPlaying, "listener", AudioListener.volume));
+                "playing", tv.Speaker != null && tv.Speaker.Src.isPlaying, "listener", AudioListener.volume,
+                "painted", t?.Painted ?? 0));
         }
 
         /// The game's item index of the TV (for the bridge's devspawn).

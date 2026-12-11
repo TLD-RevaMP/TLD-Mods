@@ -42,7 +42,7 @@ namespace TvBrowser
             ActiveRange = Config.Bind("Browser", "ShowWithin", 25f, new ConfigDescription("A TV that is on shows its page while you are this close (metres); farther away its page closes", new AcceptableValueRange<float>(5f, 200f)));
             PointerSpeed = Config.Bind("Keys", "PointerSpeed", 10f, new ConfigDescription("How fast the mouse moves the pointer on a TV's page (the page's pixels for one unit of the game's mouse input)", new AcceptableValueRange<float>(0.5f, 60f)));
             UseRange = Config.Bind("Keys", "UseWithin", 4f, new ConfigDescription("How close to a TV you must be to use its keyboard (metres)", new AcceptableValueRange<float>(1f, 10f)));
-            Fps = Config.Bind("Browser", "PicturesPerSecond", 30, new ConfigDescription("Most pictures a second a TV's page is redrawn with (a still page costs nothing)", new AcceptableValueRange<int>(5, 60)));
+            Fps = Config.Bind("Browser", "PicturesPerSecond", 60, new ConfigDescription("Most pictures a second a TV's page is redrawn with (a still page costs nothing)", new AcceptableValueRange<int>(5, 60)));
             Volume = Config.Bind("Sound", "Volume", 0.8f, new ConfigDescription("How loud a TV plays its page's sound (0 is silent; the game's own volume applies too)", new AcceptableValueRange<float>(0f, 1f)));
             HearWithin = Config.Bind("Sound", "HearWithin", 20f, new ConfigDescription("How far away a TV can be heard (metres); it gets quieter all the way there", new AcceptableValueRange<float>(5f, 100f)));
 

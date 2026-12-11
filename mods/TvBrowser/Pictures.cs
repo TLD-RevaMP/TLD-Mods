@@ -47,6 +47,9 @@ namespace TvBrowser
         internal static bool Fits(IntPtr at, int width, int height) =>
             Marshal.ReadInt32(at, 0) == Magic && Marshal.ReadInt32(at, 4) == width && Marshal.ReadInt32(at, 8) == height && Marshal.ReadInt32(at, 12) == Slots;
 
+        /// Pictures the browser has painted so far.
+        public int Count => _view == IntPtr.Zero ? 0 : Marshal.ReadInt32(_view, 20);
+
         /// The newest picture into `into` (width * height * 4 bytes), if there is one not read yet.
         public bool Read(byte[] into) => _view != IntPtr.Zero && Read(_view, _bytes, ref _last, into);
 

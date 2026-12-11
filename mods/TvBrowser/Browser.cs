@@ -332,6 +332,7 @@ namespace TvBrowser
             {
                 string token = Guid.NewGuid().ToString("N");
                 _memoryId = Guid.NewGuid().ToString("N").Substring(0, 12);
+                if (Linux) ForgetOldPictures();
                 string args = "--tvb-control=" + ((IPEndPoint)listener.LocalEndpoint).Port + ":" + token +
                               " --remote-debugging-port=" + port + " --remote-debugging-address=127.0.0.1 --lang=en-US" + CommonArgs;
                 if (Linux)
@@ -588,6 +589,20 @@ namespace TvBrowser
         /// browser alike), on Windows a named mapping. Unique to this game's browser.
         private static string MemoryName(string key) => (Linux ? "/dev/shm/tvbrowser-" : "Local\\tvbrowser-") + _memoryId + "-" + key;
         private static string _memoryId = "";
+
+        /// A page's file goes as soon as the mod has it mapped ("mapped"), so one still there after minutes was left by a
+        /// browser that was killed in between (a game that crashed, say): 7 MB of memory each until the computer restarts.
+        private static void ForgetOldPictures()
+        {
+            try
+            {
+                string dir = DosName("/dev/shm");
+                if (dir == null || !Directory.Exists(dir)) return;
+                foreach (var f in Directory.GetFiles(dir, "tvbrowser-*"))
+                    try { if (DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromMinutes(5)) File.Delete(f); } catch { }
+            }
+            catch { }
+        }
 
         private static void MapPictures(string key, Tab tab)
         {

@@ -7,7 +7,8 @@ using System.Threading;
 using TvBrowser;
 
 // The TV Browser mod against a real headless Chromium: its DevTools connection (Cdp.cs), what its keys do in a page
-// (PageInput.cs), the link hints (Pages.cs), the blocked local addresses and the screencast. Needs a Chromium headless
+// (PageInput.cs), the link hints (Pages.cs) and the blocked local addresses. The pictures come from tvbrowser-host's
+// memory, not DevTools: TvBrowserCoreTest checks how they are read, the game test that they show. Needs a Chromium headless
 // shell: TVB_CHROME=/path/to/chrome-headless-shell (without it the test says SKIP and passes, so CI needs no browser).
 static class TvBrowserPageTest
 {
@@ -29,7 +30,7 @@ static class TvBrowserPageTest
         Mouse(MouseOp.Move, x, y); Mouse(MouseOp.Down, x, y, button, clicks); Mouse(MouseOp.Up, x, y, button, clicks);
     }
 
-    /// As Tab.Metrics: the page at a zoom lays out in fewer CSS pixels, drawn larger.
+    /// What tvbrowser-host does for a zoom (its "zoom" command: fewer CSS pixels, drawn larger), done over DevTools here.
     static void Zoom(int percent)
     {
         zoom = percent; float z = percent / 100f;
@@ -65,7 +66,6 @@ static class TvBrowserPageTest
             Check(blockAnswer.Error == null, "the browser takes the blocked addresses (" + (blockAnswer.Error == null ? "" : Json.Write(blockAnswer.Error)) + ")");
             Call("Emulation.setDeviceMetricsOverride", Json.O("width", 1024, "height", 576, "deviceScaleFactor", 1, "mobile", false));
             Call("Page.addScriptToEvaluateOnNewDocument", Json.O("source", HintsScript.Source));
-            Call("Page.startScreencast", Json.O("format", "jpeg", "quality", 70, "maxWidth", 1024, "maxHeight", 576, "everyNthFrame", 1));
 
             string page = "<html><body style='margin:0'><input id=q><p><a id=one href='#one'>one</a> <a id=two href='#two'>two</a> <button id=b onclick=\"document.title='clicked'\">b</button></p>" +
                           "<div style='height:5000px;background:linear-gradient(#fff,#000)'></div></body></html>";
@@ -163,9 +163,6 @@ static class TvBrowserPageTest
                 Check(err.Contains("BLOCKED"), "the browser blocks " + url + " itself (" + err + ")");
             }
             Pump(1000);
-            int frames = 0; bool jpeg = false;
-            foreach (var e in events) if (e.Method == "Page.screencastFrame") { frames++; jpeg |= e.Picture != null && e.Picture.Length > 2 && e.Picture[0] == 0xFF && e.Picture[1] == 0xD8; }
-            Check(frames > 0 && jpeg, "the screencast sends JPEG pictures, decoded off the main thread (" + frames + ")");
             Check(cdp.Open && cdp.Sent > 20 && cdp.Received > 20, "the connection stays open");
             Call("Browser.close", null, null);
             Check(p.WaitForExit(10000), "the browser closes when asked");
@@ -223,7 +220,6 @@ static class TvBrowserPageTest
             {
                 events.Add(e);
                 if (e.Method == "Fetch.requestPaused") cdp.Send("Fetch.failRequest", Json.O("requestId", Json.Str(e.Params, "requestId"), "errorReason", "BlockedByClient"), e.Session);
-                if (e.Method == "Page.screencastFrame") cdp.Send("Page.screencastFrameAck", Json.O("sessionId", Json.Int(e.Params, "sessionId")), e.Session);
             });
             Thread.Sleep(1);
         } while (sw.ElapsedMilliseconds < ms);
