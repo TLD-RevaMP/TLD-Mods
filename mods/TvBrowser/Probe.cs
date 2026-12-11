@@ -34,7 +34,7 @@ namespace TvBrowser
                 "level", tv.Speaker?.Buffer?.Level ?? 0f, "out", tv.Speaker?.Buffer?.Out ?? 0f, "underruns", tv.Speaker?.Buffer?.Underruns ?? 0, "skipped", tv.Speaker?.Buffer?.Dropped ?? 0,
                 "volume", tv.Speaker != null ? tv.Speaker.Src.volume : 0f, "virtual", tv.Speaker != null && tv.Speaker.Src.isVirtual,
                 "playing", tv.Speaker != null && tv.Speaker.Src.isPlaying, "listener", AudioListener.volume,
-                "painted", t?.Painted ?? 0));
+                "painted", t?.Painted ?? 0, "tvVolume", tv.TvVolume, "cutoff", tv.Speaker != null ? tv.Speaker.Cutoff : 0f));
         }
 
         /// The game's item index of the TV (for the bridge's devspawn).
@@ -68,6 +68,20 @@ namespace TvBrowser
 
         public static string Focus() { var tv = Nearest(); if (tv == null) return "no screen"; Keyboard.Focus(tv); return "focused " + tv.Describe(); }
         public static string Unfocus() { Keyboard.Unfocus(); return "unfocused"; }
+        /// The player stood `metres` past the nearest TV, along where they look (so a TV they faced is now behind them).
+        public static string Past(float metres)
+        {
+            var tv = Nearest(); var pl = mainscript.s?.player;
+            if (tv == null || pl == null || pl.Cam == null) return "no screen or player";
+            var f = pl.Cam.transform.forward; f.y = 0f; f.Normalize();
+            var p = tv.transform.position + f * metres; p.y = pl.transform.position.y;
+            pl.transform.position = p;
+            var to = tv.transform.position - pl.Cam.transform.position;
+            return "facing the TV " + Vector3.Dot(to.normalized, pl.Cam.transform.forward).ToString("0.00");
+        }
+
+        /// As the volume keys do while looking at the nearest TV.
+        public static string TvVolume(int dir) { var tv = Nearest(); if (tv == null) return "no screen"; tv.ChangeVolume(dir); return "asked; TV volume now " + tv.TvVolume; }
 
         /// Typed text (as the keys would type it) into the focused TV.
         public static string Type(string escaped)

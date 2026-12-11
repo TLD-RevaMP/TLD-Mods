@@ -276,6 +276,9 @@ static class TvBrowserCoreTest
         Check(back.Read(new RecordReader(Rec(zoomed))) && back.Zoom == 150, "the zoom round-trips");
         bad = new TvState { Tv = 1, Zoom = 140 };
         Check(!keep.Read(new RecordReader(Rec(bad))), "a zoom that isn't a level is refused");
+        Check(back.Read(new RecordReader(Rec(new TvState { Tv = 3, Volume = 40 }))) && back.Volume == 40, "the TV's volume round-trips");
+        Check(new TvState().Volume == 100, "a TV starts at full volume");
+        Check(!keep.Read(new RecordReader(Rec(new TvState { Tv = 1, Volume = 45 }))) && !keep.Read(new RecordReader(Rec(new TvState { Tv = 1, Volume = 110 }))), "a volume off the steps or over 100 is refused");
         var cut = Rec(s); Array.Resize(ref cut, cut.Length - 2);
         Check(!keep.Read(new RecordReader(cut)), "a short record is refused");
     }
@@ -310,6 +313,15 @@ static class TvBrowserCoreTest
         Check(Edit(s, 1, w => w.Byte((byte)Op.Take)) && Edit(s, 1, w => { w.Byte((byte)Op.Zoom); w.Byte(125); }) && s.Zoom == 125, "the driver zooms");
         Check(!Edit(s, 1, w => { w.Byte((byte)Op.Zoom); w.Byte(125); }) && !Edit(s, 1, w => { w.Byte((byte)Op.Zoom); w.Byte(130); }) && s.Zoom == 125, "the same zoom or one between levels is no change");
         Check(!Edit(s, 2, w => { w.Byte((byte)Op.Zoom); w.Byte(200); }) && s.Zoom == 125, "another player can't zoom");
+        Action<RecordWriter> down = w => { w.Byte((byte)Op.Volume); w.Byte(unchecked((byte)(sbyte)-1)); }, up = w => { w.Byte((byte)Op.Volume); w.Byte(1); };
+        Check(!Edit(s, 2, up) && s.Volume == 100, "at full volume a step up is no change");
+        Check(Edit(s, 2, down) && Edit(s, 2, down) && Edit(s, 2, down) && s.Volume == 70, "a player not at the keyboard turns the TV down: three quick steps all count");
+        Check(Edit(s, 3, up) && s.Volume == 80, "another player turns it up a step");
+        for (int i = 0; i < 12; i++) Edit(s, 3, down);
+        Check(s.Volume == 0 && !Edit(s, 3, down), "down to silent and no further");
+        Check(!Edit(s, 2, w => { w.Byte((byte)Op.Volume); w.Byte(5); }) && !Edit(s, 2, w => { w.Byte((byte)Op.Volume); w.Byte(0); }) && s.Volume == 0, "a step other than one up or down is refused");
+        Check(!Edit(s, 2, w => w.Byte((byte)Op.Volume)) && s.Volume == 0, "a volume edit without its step is refused");
+        Check(Volumes.Step(100, 1) == 100 && Volumes.Step(100, -1) == 90 && Volumes.Step(0, -1) == 0 && Volumes.Step(0, 1) == 10 && Volumes.Step(33, 1) == 100, "volume steps and ends");
         Check(Zooms.Step(100, 1) == 110 && Zooms.Step(100, -1) == 90 && Zooms.Step(200, 1) == 200 && Zooms.Step(50, -1) == 50 && Zooms.Step(175, 0) == 100, "zoom steps, ends and reset");
     }
 

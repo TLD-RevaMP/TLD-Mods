@@ -68,7 +68,7 @@ namespace TvBrowser
             // the replay draws its own copy of the TV; this one is hidden and stays as it is, quiet
             if (Speaker != null) Speaker.Src.mute = ReplayTv.Playing || Speaker.Quiet;
             if (ReplayTv.Playing) return;
-            if (Time.realtimeSinceStartup >= _findAt) { _findAt = Time.realtimeSinceStartup + 1f; Bind(); Speaker?.Settings(); }
+            if (Time.realtimeSinceStartup >= _findAt) { _findAt = Time.realtimeSinceStartup + 1f; Bind(); }
             bool show = On && Distance < Plugin.ActiveRange.Value && Browser.Installed && Browser.Now != Browser.Phase.Failed;
             if (!show) { CloseTab(); Unapply(); return; }
             if (Tab == null) { Tab = Browser.Open(this); _followed = false; }
@@ -88,6 +88,24 @@ namespace TvBrowser
             if (Speaker == null) Speaker = TvSound.Make(transform);
             var b = Sound.For(Tab.Key);
             if (Speaker.Buffer != b) Speaker.Buffer = b;
+            Speaker.Settings(TvVolume);
+            Speaker.Muffle(mainscript.s.player.Cam != null ? mainscript.s.player.Cam.transform : null);
+        }
+
+        /// This TV's own loudness in percent, the same for everyone (TvState.Volume); 100 until someone changes it.
+        public int TvVolume => State?.Volume ?? 100;
+
+        private int _askedVolume = -1; private float _askedAt;   // where this player's own presses lead, until the state catches up
+
+        /// One step louder (dir > 0) or quieter, for everyone near this TV.
+        public void ChangeVolume(int dir)
+        {
+            dir = Math.Sign(dir);
+            int from = _askedVolume >= 0 && Time.realtimeSinceStartup - _askedAt < 1f ? _askedVolume : TvVolume;
+            int v = Volumes.Step(from, dir);
+            if (v != from) Edit(w => { w.Byte((byte)Op.Volume); w.Byte((byte)(sbyte)dir); });
+            _askedVolume = v; _askedAt = Time.realtimeSinceStartup;
+            Keyboard.Flash($"TV volume {v} %", 1.5f);
         }
 
         private void Unhear()

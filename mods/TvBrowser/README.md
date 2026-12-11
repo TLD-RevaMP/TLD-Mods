@@ -36,8 +36,9 @@ off-screen by a normal Chromium, not a headless one, so sites see an ordinary br
 
 The start page has links to a few sites to begin with.
 
-A page's sound comes from its TV, as a sound in the game: quieter farther away (gone beyond 20 m), and with the game's
-own volume. The browser plays nothing itself; `tvbrowser-host` gets each page's sound from CEF and passes it to the
+A page's sound comes from its TV, as a sound in the game: quieter farther away (gone beyond 20 m), muffled when the TV
+is behind you, and with the game's own volume. Look at a TV (no need to press **U**) and press **-** or **=** to turn
+it down or up: each TV has its own volume, the same for everyone near it. The browser plays nothing itself; `tvbrowser-host` gets each page's sound from CEF and passes it to the
 mod (`Sound.cs`). Like the picture, each machine plays its own page's sound.
 
 The picture is not compressed or streamed on its way: `tvbrowser-host` writes each frame Chromium paints, raw, into
@@ -45,8 +46,8 @@ shared memory that the mod reads straight onto the TV's texture (a file in `/dev
 Windows). A page that doesn't change costs nothing.
 
 Settings (`BepInEx/config/tldrevamp.tvbrowser.cfg`): the key, the pointer's speed, how close you must be, how far away a TV keeps its page
-open (25 m), the picture rate (60 a second by default), the search address, and the sound's volume and how
-far away a TV is heard.
+open (25 m), the picture rate (60 a second by default), the search address, the volume keys, and how loud TVs
+are for you and how far away one is heard.
 
 ### YouTube
 

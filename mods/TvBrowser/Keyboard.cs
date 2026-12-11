@@ -36,7 +36,12 @@ namespace TvBrowser
                 bool busy = false;
                 try { busy = mainscript.s.pauseMenuOpen || mainscript.s.SomeMenuOpen() || mainscript.s.SomeInputSelected(); } catch { }
                 Looked = LookedAt(pl);
-                if (Looked != null && !busy && Input.GetKeyDown(Plugin.FocusKey.Value)) Focus(Looked);
+                if (Looked != null && !busy)
+                {
+                    if (Input.GetKeyDown(Plugin.FocusKey.Value)) Focus(Looked);
+                    else if (Input.GetKeyDown(Plugin.VolumeDownKey.Value)) Looked.ChangeVolume(-1);
+                    else if (Input.GetKeyDown(Plugin.VolumeUpKey.Value)) Looked.ChangeVolume(1);
+                }
                 return;
             }
             if (!Focused.isActiveAndEnabled || !Focused.On) { Unfocus("the TV is off"); return; }
@@ -343,6 +348,8 @@ namespace TvBrowser
 
         private static GUIStyle _box, _text, _small;
 
+        private static string KeyName(KeyCode k) => k == KeyCode.Minus ? "-" : k == KeyCode.Equals ? "=" : k.ToString();
+
         internal static void Draw()
         {
             if (Event.current.type != EventType.Repaint) return;
@@ -359,7 +366,8 @@ namespace TvBrowser
             _small.normal.textColor = new Color(0.75f, 0.8f, 0.85f);
             var lines = new List<(string, GUIStyle)>();
             if (Focused == null && Looked != null)
-                lines.Add(($"{Plugin.FocusKey.Value}: use the TV's browser" + (Browser.Installed ? "" : " (it needs a download first)"), _text));
+                lines.Add(($"{Plugin.FocusKey.Value}: use the TV's browser" + (Browser.Installed ? "" : " (it needs a download first)") +
+                           $"    {KeyName(Plugin.VolumeDownKey.Value)} {KeyName(Plugin.VolumeUpKey.Value)}: volume ({Looked.TvVolume} %)", _text));
             else if (Focused != null)
             {
                 if (!Browser.Installed && Browser.Now != Browser.Phase.Downloading)

@@ -18,18 +18,19 @@ namespace TvBrowser
         public int Driver = -1;         // the player at the keyboard, -1: nobody
         public float ScrollX, ScrollY;  // the driver's page position (CSS pixels)
         public int Zoom = 100;          // the page's zoom in percent (Zooms.Levels): pages lay out alike only at the same zoom
+        public int Volume = 100;        // the TV's own loudness in percent (Volumes): the same for everyone near it
 
         public void Write(RecordWriter w)
         {
-            w.UInt(Tv); w.String(Url ?? ""); w.UInt(NavSeq); w.VarInt(Driver); w.Float(ScrollX); w.Float(ScrollY); w.Byte((byte)Zoom);
+            w.UInt(Tv); w.String(Url ?? ""); w.UInt(NavSeq); w.VarInt(Driver); w.Float(ScrollX); w.Float(ScrollY); w.Byte((byte)Zoom); w.Byte((byte)Volume);
         }
 
         public bool Read(RecordReader r)
         {
-            uint tv = r.UInt(); string url = r.String(); uint seq = r.UInt(); int driver = r.VarInt(); float x = r.Float(), y = r.Float(); int zoom = r.Byte();
-            if (r.Bad || driver < -1 || !Address.ValidScroll(x) || !Address.ValidScroll(y) || !Zooms.Valid(zoom)) return false;
+            uint tv = r.UInt(); string url = r.String(); uint seq = r.UInt(); int driver = r.VarInt(); float x = r.Float(), y = r.Float(); int zoom = r.Byte(); int volume = r.Byte();
+            if (r.Bad || driver < -1 || !Address.ValidScroll(x) || !Address.ValidScroll(y) || !Zooms.Valid(zoom) || !Volumes.Valid(volume)) return false;
             if (url.Length > 0 && Address.Clean(url) != url) return false;
-            Tv = tv; Url = url; NavSeq = seq; Driver = driver; ScrollX = x; ScrollY = y; Zoom = zoom;
+            Tv = tv; Url = url; NavSeq = seq; Driver = driver; ScrollX = x; ScrollY = y; Zoom = zoom; Volume = volume;
             return true;
         }
     }
@@ -50,13 +51,22 @@ namespace TvBrowser
         }
     }
 
+    /// A TV's own loudness, in tens of percent: 0 (silent) to 100 (as loud as the player's Sound Volume setting lets it).
+    public static class Volumes
+    {
+        public static bool Valid(int v) => v >= 0 && v <= 100 && v % 10 == 0;
+
+        /// One step louder (dir > 0) or quieter from `v`, kept within 0..100.
+        public static int Step(int v, int dir) => Valid(v) ? Math.Max(0, Math.Min(100, v + 10 * Math.Sign(dir))) : 100;
+    }
+
     /// The edits a player can ask the TV state's owner for (TvStateType.OnEdit).
-    public enum Op : byte { Take = 1, Release = 2, Navigate = 3, Url = 4, Scroll = 5, Reload = 6, Zoom = 7 }
+    public enum Op : byte { Take = 1, Release = 2, Navigate = 3, Url = 4, Scroll = 5, Reload = 6, Zoom = 7, Volume = 8 }
 
     public static class TvEdits
     {
         /// Apply one edit (the owner, or this machine alone). False: refused, nothing changed (no new record goes out).
-        /// Only the player at the keyboard moves the page; anyone may take the keyboard.
+        /// Only the player at the keyboard moves the page; anyone may take the keyboard or turn the TV up or down.
         public static bool Apply(TvState s, RecordReader e, int from)
         {
             var op = (Op)e.Byte();
@@ -106,6 +116,17 @@ namespace TvBrowser
                     int z = e.Byte();
                     if (e.Bad || s.Driver != from || !Zooms.Valid(z) || z == s.Zoom) return false;
                     s.Zoom = z;
+                    return true;
+                }
+                case Op.Volume:
+                {
+                    // a step (+1 louder, -1 quieter), not a level: quick presses from a player whose copy of the state
+                    // hasn't caught up yet all count
+                    int dir = (sbyte)e.Byte();
+                    if (e.Bad || (dir != 1 && dir != -1)) return false;
+                    int v = Volumes.Step(s.Volume, dir);
+                    if (v == s.Volume) return false;
+                    s.Volume = v;
                     return true;
                 }
             }

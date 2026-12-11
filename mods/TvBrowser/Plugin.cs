@@ -29,7 +29,7 @@ namespace TvBrowser
         internal static ReplayChannel Screen;
         internal static Runner Runner;
 
-        internal static ConfigEntry<KeyCode> FocusKey;
+        internal static ConfigEntry<KeyCode> FocusKey, VolumeDownKey, VolumeUpKey;
         internal static ConfigEntry<string> SearchUrl;
         internal static ConfigEntry<float> ActiveRange, UseRange, PointerSpeed, Volume, HearWithin;
         internal static ConfigEntry<int> Fps;
@@ -37,13 +37,15 @@ namespace TvBrowser
         private void Awake()
         {
             Log = Logger;
+            VolumeDownKey = Config.Bind("Keys", "TvQuieter", KeyCode.Minus, "Look at a TV and press this to turn it down (everyone near it hears the change)");
+            VolumeUpKey = Config.Bind("Keys", "TvLouder", KeyCode.Equals, "Look at a TV and press this to turn it up (everyone near it hears the change)");
             FocusKey = Config.Bind("Keys", "UseTv", KeyCode.U, "Look at a TV that is on and press this to take its keyboard (Esc gives it back)");
             SearchUrl = Config.Bind("Browser", "SearchUrl", "https://html.duckduckgo.com/html/?q=", "Words typed in the address bar are searched here (the words are appended)");
             ActiveRange = Config.Bind("Browser", "ShowWithin", 25f, new ConfigDescription("A TV that is on shows its page while you are this close (metres); farther away its page closes", new AcceptableValueRange<float>(5f, 200f)));
             PointerSpeed = Config.Bind("Keys", "PointerSpeed", 10f, new ConfigDescription("How fast the mouse moves the pointer on a TV's page (the page's pixels for one unit of the game's mouse input)", new AcceptableValueRange<float>(0.5f, 60f)));
             UseRange = Config.Bind("Keys", "UseWithin", 4f, new ConfigDescription("How close to a TV you must be to use its keyboard (metres)", new AcceptableValueRange<float>(1f, 10f)));
             Fps = Config.Bind("Browser", "PicturesPerSecond", 60, new ConfigDescription("Most pictures a second a TV's page is redrawn with (a still page costs nothing)", new AcceptableValueRange<int>(5, 60)));
-            Volume = Config.Bind("Sound", "Volume", 0.8f, new ConfigDescription("How loud a TV plays its page's sound (0 is silent; the game's own volume applies too)", new AcceptableValueRange<float>(0f, 1f)));
+            Volume = Config.Bind("Sound", "Volume", 0.8f, new ConfigDescription("How loud TVs are for you (0 is silent). Each TV also has its own volume, turned up or down in the game and the same for everyone near it; the game's own volume applies too", new AcceptableValueRange<float>(0f, 1f)));
             HearWithin = Config.Bind("Sound", "HearWithin", 20f, new ConfigDescription("How far away a TV can be heard (metres); it gets quieter all the way there", new AcceptableValueRange<float>(5f, 100f)));
 
             Mod = MpApi.RegisterMod("tvbrowser", "TV Browser", Version);
