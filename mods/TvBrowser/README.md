@@ -38,7 +38,8 @@ The start page has links to a few sites to begin with.
 
 A page's sound comes from its TV, as a sound in the game: quieter farther away (gone beyond 20 m), muffled when the TV
 is behind you, and with the game's own volume. Look at a TV (no need to press **U**) and press **-** or **=** to turn
-it down or up: each TV has its own volume, the same for everyone near it. The browser plays nothing itself; `tvbrowser-host` gets each page's sound from CEF and passes it to the
+it down or up: each TV has its own volume, the same for everyone near it. Pages play videos and sound by themselves (no click
+needed, so a player driving can leave a TV playing); the `Autoplay` setting turns that off. The browser plays nothing itself; `tvbrowser-host` gets each page's sound from CEF and passes it to the
 mod (`Sound.cs`). Like the picture, each machine plays its own page's sound.
 
 The picture is not compressed or streamed on its way: `tvbrowser-host` writes each frame Chromium paints, raw, into

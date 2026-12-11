@@ -287,8 +287,12 @@ namespace TvBrowser
         // No --mute-audio: it silences the pages' sound for tvbrowser-host too, which mutes each page itself instead
         // and passes the sound on (Sound.cs)
         private const string CommonArgs = " --hide-scrollbars --disable-extensions --disable-sync --disable-background-networking" +
-                                          " --disable-component-update --disable-features=Translate,MediaRouter,OptimizationHints,BackForwardCache" +
-                                          " --autoplay-policy=user-gesture-required";
+                                          " --disable-component-update --disable-features=Translate,MediaRouter,OptimizationHints,BackForwardCache";
+
+        /// Pages play videos and sound by themselves (Plugin: Autoplay): a player driving can't click play, and a page
+        /// that opens again (the TV back in range, the next video of a playlist) keeps going. Off: as in Chrome, only
+        /// after a click.
+        internal static string AutoplayArg(bool on) => " --autoplay-policy=" + (on ? "no-user-gesture-required" : "user-gesture-required");
 
         private static void Start()
         {
@@ -334,7 +338,7 @@ namespace TvBrowser
                 _memoryId = Guid.NewGuid().ToString("N").Substring(0, 12);
                 if (Linux) ForgetOldPictures();
                 string args = "--tvb-control=" + ((IPEndPoint)listener.LocalEndpoint).Port + ":" + token +
-                              " --remote-debugging-port=" + port + " --remote-debugging-address=127.0.0.1 --lang=en-US" + CommonArgs;
+                              " --remote-debugging-port=" + port + " --remote-debugging-address=127.0.0.1 --lang=en-US" + CommonArgs + AutoplayArg(Plugin.Autoplay.Value);
                 if (Linux)
                 {
                     string host = UnixName(Path.Combine(ProgramDir, "tvbrowser-host")), data = UnixName(profile), sh = DosName("/bin/sh");
