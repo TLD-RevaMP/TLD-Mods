@@ -33,7 +33,8 @@ namespace MountAnything
         }
 
         private static meterscript _gStock;
-        private static carscript _gCar;
+        private static carscript _gCar, _gCar2;
+        private static long _gGone;
         private static float _gPushUntil;
 
         private static string Needles(meterscript m) =>
@@ -200,8 +201,68 @@ namespace MountAnything
                     var d = SpeedDial(_gA);
                     Check(!InList(_gA) && d.minValue == _gMin && d.maxValue == _gMax && d.inputValueOffset == _gOff, "factor: A off the car, its dial as before (" + d.minValue + ".." + d.maxValue + " offset " + d.inputValueOffset + ")");
                     _gSpeedSlot.modifier = _gOldFactor;
-                    return -1f;
+                    return 1f;
                 }
+                case 14:   // a second car beside the first, for a gauge moved straight from one car to the other
+                {
+                    var name = Norm(_car.name);
+                    var prefab = itemdatabase.s.items.FirstOrDefault(x => x != null && x.name == name && x.GetComponent<carscript>() != null)
+                                 ?? itemdatabase.s.items.FirstOrDefault(x => x != null && x.name == "Car02Full");
+                    var go = prefab != null ? mainscript.s.Spawn(prefab) : null;
+                    _gCar2 = go != null ? go.GetComponent<carscript>() : null;
+                    if (_gCar2 == null) { Write("could not spawn a second car"); return -1f; }
+                    var at = _car.transform.position + _car.transform.right * 7f + Vector3.up * 1.5f;
+                    var rb = go.GetComponent<Rigidbody>();
+                    if (rb != null) { rb.velocity = Vector3.zero; rb.position = at; rb.rotation = _car.transform.rotation; }
+                    go.transform.SetPositionAndRotation(at, _car.transform.rotation);
+                    Write("second car " + go.name + " spawned 7 m to the right");
+                    return 4f;
+                }
+                case 15:
+                {
+                    if (pl.pickedUp != null) pl.Drop();
+                    var ms = GaugeStore();
+                    _gA.transform.position = ms.col.transform.position + Vector3.up * 0.05f;
+                    ms.Store(_gA.P, false);
+                    return 1.5f;
+                }
+                case 16:
+                {
+                    Check(InCarList(_gCar, _gA), "car to car: A physlocked in the first car runs on it");
+                    _gGone = Gauges.GoneLeaves;
+                    // off the first car's glovebox and glued on the second car in one frame: no twice-a-second check between
+                    var first = _car;
+                    _car = _gCar2.GetComponent<tosaveitemscript>();
+                    bool ok = GlueOn(_gA, 1f);
+                    _car = first;
+                    if (!ok) return -1f;
+                    return 0.02f;   // a frame or two: the end of the frame, where Unity removes destroyed components
+                }
+                case 17:
+                    Check(InCarList(_gCar2, _gA) && !InCarList(_gCar, _gA) && Gauges.GoneLeaves == _gGone,
+                          "car to car: right after the move A runs on the second car only, not taken out again (" + (InCarList(_gCar2, _gA) ? "in" : "NOT in") + " the second car's list, " + (InCarList(_gCar, _gA) ? "still in" : "out of") + " the first's, removals by destroy " + (Gauges.GoneLeaves - _gGone) + ")");
+                    return 1.5f;
+                case 18:
+                    Check(InCarList(_gCar2, _gA), "car to car: A still runs on the second car a second later");
+                    Plugin.LooseGauges.Value = false;
+                    Write("LooseGauges off");
+                    return 1.5f;
+                case 19:
+                {
+                    bool down = _gA.P.meter.mutatok.All(n => Mathf.Abs(n.value - n.mutato.minValue) < 0.01f);
+                    Check(!InCarList(_gCar2, _gA) && down, "setting off: A out of the car's list, dead (" + Needles(_gA.P.meter) + ")");
+                    // B glued on the first car while the setting is off
+                    if (!GlueOn(_gB, -1f)) return -1f;
+                    return 1.5f;
+                }
+                case 20:
+                    Check(_gB.attachable != null && _gB.attachable.attached && _gB.GetComponentInParent<carscript>() == _gCar && !InCarList(_gCar, _gB), "setting off: B glued on the first car does not run");
+                    Plugin.LooseGauges.Value = true;
+                    Write("LooseGauges on");
+                    return 1.5f;
+                case 21:
+                    Check(InCarList(_gCar2, _gA) && InCarList(_gCar, _gB), "setting on again: A runs on the second car and B, glued on while it was off, on the first");
+                    return -1f;
             }
             return -1f;
         }

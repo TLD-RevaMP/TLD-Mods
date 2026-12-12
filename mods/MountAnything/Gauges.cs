@@ -29,10 +29,13 @@ namespace MountAnything
         /// Loose gauges seen being physlocked or mounted; checked twice a second (Refresh).
         private static readonly List<Entry> Known = new List<Entry>();
         internal static long Driving;   // gauges in a car's list right now (the test reads it)
+        internal static long GoneLeaves;   // gauges taken out of a car's list because they were destroyed (the test reads it)
 
+        /// Noticed whatever LooseGauges says, so turning it back on mid-game picks up the gauges put in a car while it was
+        /// off; Resolve decides whether a gauge runs.
         internal static void Track(pickupable p)
         {
-            if (p == null || p.meter == null || !Plugin.LooseGauges.Value) return;
+            if (p == null || p.meter == null) return;
             var e = Known.FirstOrDefault(x => x.P == p);
             if (e == null) Known.Add(e = new Entry { P = p, Meter = p.meter });
             Resolve(e);
@@ -82,8 +85,8 @@ namespace MountAnything
             if (car != null && car.meters != null) car.meters = car.meters.Where(m => m != e.Meter).ToArray();
             if (e.Factor != 1f && e.Meter != null) Scale(e.Meter, e.Factor);
             e.Factor = 1f;
-            var gone = e.P != null ? e.P.GetComponent<GaugeGone>() : null;
-            if (gone != null) Object.Destroy(gone);
+            // GaugeGone stays on the gauge: Unity removes a component only at the end of the frame, so a gauge moved
+            // straight to another car would get the dying one back, and its OnDestroy would take it out of the new car
         }
 
         /// The car a loose gauge is in: the nearest carscript above it. None while it is carried, in one of the car's
@@ -130,12 +133,13 @@ namespace MountAnything
         }
 
         /// A gauge destroyed while in a car leaves its list at once (the car's Update would throw on it every frame).
+        /// Added the first time the gauge goes in a car and kept: out of a car it does nothing.
         private class GaugeGone : MonoBehaviour
         {
             public Entry E;
             private void OnDestroy()
             {
-                if (E != null && E.Car != null) Leave(E);
+                if (E != null && E.Car != null) { Leave(E); GoneLeaves++; }
             }
         }
 
