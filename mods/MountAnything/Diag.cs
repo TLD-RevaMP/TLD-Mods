@@ -68,6 +68,7 @@ namespace MountAnything
                     Pl.usePickedUpStuff(Pl.pickedUp, hand: false);
                     _heldFrames++;
                 }
+                if (_mode == "gauge" || _mode == "gaugehost") GaugeDrive();
                 Step();
             }
             catch (Exception e) { Write("ERROR " + e); Finish(); }
@@ -82,7 +83,7 @@ namespace MountAnything
         }
 
         private static fpscontroller Pl => mainscript.s != null ? mainscript.s.player : null;
-        private static bool Joins => _mode == "mpjoin" || _mode == "eatjoin";
+        private static bool Joins => _mode == "mpjoin" || _mode == "eatjoin" || _mode == "gaugejoin";
 
         private static void Step()
         {
@@ -135,7 +136,7 @@ namespace MountAnything
                     return;
                 case 4:
                     if (now < _at) return;
-                    float wait = _mode == "load" ? LoadStep() : _mode == "mphost" ? HostStep() : _mode == "mpjoin" ? JoinStep() : _mode == "eat" ? EatStep() : _mode == "eathost" ? EatHostStep() : _mode == "eatjoin" ? EatJoinStep() : MountStep();
+                    float wait = _mode == "load" ? LoadStep() : _mode == "mphost" ? HostStep() : _mode == "mpjoin" ? JoinStep() : _mode == "eat" ? EatStep() : _mode == "eathost" ? EatHostStep() : _mode == "eatjoin" ? EatJoinStep() : _mode == "gauge" ? GaugeStep() : _mode == "gaugehost" ? GaugeHostStep() : _mode == "gaugejoin" ? GaugeJoinStep() : MountStep();
                     if (wait < 0f) { Finish(); return; }
                     _at = now + wait;
                     return;

@@ -16,12 +16,12 @@ namespace MountAnything
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "anonymoustld.mountanything";
-        public const string Version = "0.3.1";
+        public const string Version = "0.3.2";
 
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> Enabled;
         internal static ConfigEntry<KeyCode> MountKey;
-        internal static ConfigEntry<bool> AllowSlotParts;
+        internal static ConfigEntry<bool> AllowSlotParts, LooseGauges;
         internal static ConfigEntry<bool> AlignToSurface, GameControls, InPlaceMode, PreviewMode;
         internal static ConfigEntry<bool> Place, ShowPreview, ShowHelp, PlaceGameGlue;
         internal static ConfigEntry<KeyCode> TurnLeftKey, TurnRightKey, TiltAwayKey, TiltTowardKey, TiltLeftKey, TiltRightKey, OutKey, InKey, ResetKey, FineKey;
@@ -37,6 +37,9 @@ namespace MountAnything
                 "which then also works for items the game can't glue.");
             AllowSlotParts = Config.Bind("Mount", "AllowSlotParts", true,
                 "Also mount car parts that normally only fit their own slot (wheels, engine parts, doors...) anywhere.");
+            LooseGauges = Config.Bind("Mount", "LooseGauges", true,
+                "Gauges (speedometer, rev counter, fuel, temperature) also work in a car when they are physlocked in it or mounted " +
+                "on it, not only in its gauge slot: the car drives them the same way as in the slot.");
             AlignToSurface = Config.Bind("Mount", "AlignToSurface", false,
                 "Start every placement upright: the item's own up side out of the surface (with placement off: turn it so when mounting). " +
                 "Off = it starts the way you hold it. The Reset key cycles as held, flat, upright.");

@@ -1,4 +1,4 @@
-MountAnything 0.3.1 - The Long Drive BETA branch (V2024.11.26b_test), works alongside TLD RevaMP (tested with 0.69.3)
+MountAnything 0.3.2 - The Long Drive BETA branch (V2024.11.26b_test), works alongside TLD RevaMP (tested with 0.69.3)
 
 Mount (glue) any item you hold onto whatever you look at: a car's body, another item, a building, the ground.
 
@@ -32,6 +32,9 @@ Before 0.3 the item only got the game's glue when you pressed G, so the game's R
 0.3.1: carried food is used up again. Since 0.3.0 a bread, a poop or any food eaten bite by bite stayed in your hands after
 its last bite: every click made crumbs but added no food.
 
+0.3.2: gauges work in a car wherever they are in it: physlocked on the dash or in the glovebox, or mounted anywhere
+on the car (see below), not only in its gauge slot.
+
 Placement keys (in the preview mode, while the green copy shows; standing, not in a car seat)
   Left / Right arrow    turn it around the surface's normal (like turning it on a table)
   Up / Down arrow       tip its top away from you / toward you
@@ -53,10 +56,16 @@ glues all of these itself, as without the mod.
 Car parts that normally only fit their slot (wheels, doors, engine parts...) can be mounted
 anywhere too (turn off with AllowSlotParts); the game's own key (F) still puts them into their slot.
 
+Gauges (speedometers, rev counters, fuel and temperature gauges) work in a car wherever they are in it, not only in its
+gauge slot: lying physlocked on the dash or in the glovebox, or mounted with G on the dashboard or anywhere on the car.
+The car runs them like its own gauges: every needle shows its reading (speed, fuel, temperature, revs), with the
+warning lights, odometer and backlight. Taken out of the car, they go dead again. Turn off with LooseGauges.
+
 Settings: BepInEx\config\anonymoustld.mountanything.cfg
   [Mount] Enabled         = true
   [Mount] Key             = None    (None = the game's Glue key; or any Unity KeyCode name, e.g. H)
   [Mount] AllowSlotParts  = true
+  [Mount] LooseGauges     = true
   [Mount] AlignToSurface  = false   (true: every placement starts upright: the item's own up side out of the surface)
   [Mount] InPlaceMode     = true    (false: no in-place step in Shift+R)
   [Mount] PreviewMode     = true    (false: no preview step in Shift+R)
