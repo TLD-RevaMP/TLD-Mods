@@ -40,6 +40,7 @@ namespace MountAnything
             LooseGauges = Config.Bind("Mount", "LooseGauges", true,
                 "Gauges (speedometer, rev counter, fuel, temperature) also work in a car when they are physlocked in it or mounted " +
                 "on it, not only in its gauge slot: the car drives them the same way as in the slot.");
+            LooseGauges.SettingChanged += (s, e) => Gauges.SettingChanged();
             AlignToSurface = Config.Bind("Mount", "AlignToSurface", false,
                 "Start every placement upright: the item's own up side out of the surface (with placement off: turn it so when mounting). " +
                 "Off = it starts the way you hold it. The Reset key cycles as held, flat, upright.");

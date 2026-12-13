@@ -17,8 +17,6 @@ namespace MountAnything
                 _nextCleanup = Time.unscaledTime + 0.5f;
                 try { Mounting.Cleanup(); }
                 catch (System.Exception e) { Plugin.Log.LogWarning("cleanup: " + e.Message); }
-                try { Gauges.Refresh(); }
-                catch (System.Exception e) { Plugin.Log.LogWarning("gauges: " + e.Message); }
             }
             try { Mounting.PrepareHeld(); }
             catch (System.Exception e) { Plugin.Log.LogWarning("glue for the carried item: " + e.Message); }
@@ -29,6 +27,8 @@ namespace MountAnything
 
         private void LateUpdate()
         {
+            try { Gauges.Flush(); }
+            catch (System.Exception e) { Plugin.Log.LogWarning("gauges: " + e.Message); }
             try { Placement.Draw(); }
             catch (System.Exception e) { Plugin.Log.LogWarning("preview: " + e.Message); }
             if (RevampLink.Watch) RevampLink.CheckWatch("late update");

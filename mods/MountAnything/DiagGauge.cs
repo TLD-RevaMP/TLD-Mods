@@ -143,9 +143,10 @@ namespace MountAnything
                 case 6:
                     GaugeCompare("glued");
                     Hold(_gA);   // the game's pickup takes it off the car
-                    return 1.5f;
+                    return 0.1f;
                 case 7:
                 {
+                    Check(!InList(_gA), "A picked up: out of the car's gauge list 0.1 s later (no waiting for a timer)");
                     if (pl.pickedUp != null) pl.Drop();
                     var gr = Ground(_car.transform.position - _car.transform.right * 6f) ?? _car.transform.position - _car.transform.right * 6f;
                     var rb = _gA.GetComponent<Rigidbody>();
@@ -230,7 +231,7 @@ namespace MountAnything
                 {
                     Check(InCarList(_gCar, _gA), "car to car: A physlocked in the first car runs on it");
                     _gGone = Gauges.GoneLeaves;
-                    // off the first car's glovebox and glued on the second car in one frame: no twice-a-second check between
+                    // off the first car's glovebox and glued on the second car in one frame: looked at once, at the end of it
                     var first = _car;
                     _car = _gCar2.GetComponent<tosaveitemscript>();
                     bool ok = GlueOn(_gA, 1f);
@@ -262,6 +263,13 @@ namespace MountAnything
                     return 1.5f;
                 case 21:
                     Check(InCarList(_gCar2, _gA) && InCarList(_gCar, _gB), "setting on again: A runs on the second car and B, glued on while it was off, on the first");
+                    // what B is glued on moves to the second car, B itself keeps its parent: Unity tells B too
+                    _gB.transform.parent.SetParent(_gCar2.transform, true);
+                    Write("B's glue point moved under the second car");
+                    return 0.1f;
+                case 22:
+                    Check(InCarList(_gCar2, _gB) && !InCarList(_gCar, _gB), "something above B moved to the second car: B runs there 0.1 s later, not on the first (" +
+                          (InCarList(_gCar2, _gB) ? "in" : "NOT in") + " the second's list, " + (InCarList(_gCar, _gB) ? "still in" : "out of") + " the first's)");
                     return -1f;
             }
             return -1f;

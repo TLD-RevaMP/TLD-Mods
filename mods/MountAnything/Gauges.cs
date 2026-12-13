@@ -18,46 +18,47 @@ namespace MountAnything
     /// Display only: every machine works it out from its own copy of the car, nothing is sent.
     internal static class Gauges
     {
-        private sealed class Entry
-        {
-            public pickupable P;
-            public meterscript Meter;
-            public carscript Car;
-            public float Factor = 1f;
-        }
-
-        /// Loose gauges seen being physlocked or mounted; checked twice a second (Refresh).
-        private static readonly List<Entry> Known = new List<Entry>();
-        internal static long Driving;   // gauges in a car's list right now (the test reads it)
+        /// Loose gauges seen being physlocked or mounted. Each carries a GaugeWatch for good; a gauge is looked at again only
+        /// when something happens to it (Dirty), never on a timer.
+        private static readonly HashSet<GaugeWatch> All = new HashSet<GaugeWatch>();
+        /// Gauges to look at again at the end of the frame (Flush), once the game has finished whatever it was doing to them.
+        private static readonly HashSet<GaugeWatch> Dirty = new HashSet<GaugeWatch>();
+        internal static long Driving => All.Count(w => w != null && w.Car != null);   // gauges in a car's list right now (the test reads it)
         internal static long GoneLeaves;   // gauges taken out of a car's list because they were destroyed (the test reads it)
 
-        /// Noticed whatever LooseGauges says, so turning it back on mid-game picks up the gauges put in a car while it was
-        /// off; Resolve decides whether a gauge runs.
+        /// Physlocked or mounted. Noticed whatever LooseGauges says, so turning it back on mid-game picks up the gauges put
+        /// in a car while it was off; Resolve decides whether a gauge runs.
         internal static void Track(pickupable p)
         {
             if (p == null || p.meter == null) return;
-            var e = Known.FirstOrDefault(x => x.P == p);
-            if (e == null) Known.Add(e = new Entry { P = p, Meter = p.meter });
-            Resolve(e);
+            var w = p.gameObject.GetComponent<GaugeWatch>();
+            if (w == null) w = p.gameObject.AddComponent<GaugeWatch>();
+            if (w.P == null) { w.P = p; w.Meter = p.meter; }
+            All.Add(w);
+            Dirty.Add(w);
         }
 
-        /// Called twice a second: finds each known gauge's car again (picked up, moved to another car, slotted...).
-        internal static void Refresh()
+        /// LooseGauges changed (the mod settings card can do it mid-game): every gauge is looked at again.
+        internal static void SettingChanged()
         {
-            Driving = 0;
-            for (int i = Known.Count - 1; i >= 0; i--)
-            {
-                var e = Known[i];
-                if (e.P == null || e.Meter == null) { Leave(e); Known.RemoveAt(i); continue; }
-                Resolve(e);
-                if (e.Car != null) Driving++;
-                // not in a car and not on anything: forget it until it is physlocked or mounted again
-                else if (e.P.physlock == null && (e.P.tosave == null || e.P.tosave.attachable == null || !e.P.tosave.attachable.attached))
-                    Known.RemoveAt(i);
-            }
+            All.RemoveWhere(w => w == null);
+            Dirty.UnionWith(All);
         }
 
-        private static void Resolve(Entry e)
+        /// Runner.LateUpdate: the gauges something happened to this frame find their car again. Waiting for the end of
+        /// the frame means the order the game does things in never matters (slotted before or after the new parent,
+        /// picked up before or after the physlock lets go): by then it has done all of it. Anything later in the frame is
+        /// looked at in the next one.
+        internal static void Flush()
+        {
+            if (Dirty.Count == 0) return;
+            var now = Dirty.ToArray();
+            Dirty.Clear();
+            foreach (var w in now)
+                if (w != null) Resolve(w);
+        }
+
+        private static void Resolve(GaugeWatch e)
         {
             var car = Plugin.LooseGauges.Value ? FindCar(e) : null;
             if (car == e.Car) return;
@@ -72,31 +73,29 @@ namespace MountAnything
             car.meters = (car.meters ?? new meterscript[0]).Concat(new[] { e.Meter }).ToArray();
             e.Factor = SlotFactor(car);
             if (e.Factor != 1f) Scale(e.Meter, 1f / e.Factor);
-            var gone = e.P.gameObject.GetComponent<GaugeGone>() ?? e.P.gameObject.AddComponent<GaugeGone>();
-            gone.E = e;
             Plugin.Log.LogInfo("Gauge " + e.P.name + " now runs on " + car.name + (e.Factor != 1f ? " (slot factor x" + e.Factor + ")" : ""));
         }
 
         /// Out of its car's list, the dial as it was.
-        private static void Leave(Entry e)
+        private static void Leave(GaugeWatch e)
         {
             var car = e.Car;
             e.Car = null;
             if (car != null && car.meters != null) car.meters = car.meters.Where(m => m != e.Meter).ToArray();
             if (e.Factor != 1f && e.Meter != null) Scale(e.Meter, e.Factor);
             e.Factor = 1f;
-            // GaugeGone stays on the gauge: Unity removes a component only at the end of the frame, so a gauge moved
-            // straight to another car would get the dying one back, and its OnDestroy would take it out of the new car
         }
 
-        /// The car a loose gauge is in: the nearest carscript above it. None while it is carried, in one of the car's
-        /// slots (the car runs it already), one of the car's own built-in gauges, or when it shows nothing a car feeds
-        /// (a clock, a compass).
-        private static carscript FindCar(Entry e)
+        /// The car a loose gauge is in: the nearest carscript above it, while it is physlocked or mounted. None while it is
+        /// carried or just lying about, in one of the car's slots (the car runs it already), one of the car's own built-in
+        /// gauges, or when it shows nothing a car feeds (a clock, a compass).
+        private static carscript FindCar(GaugeWatch e)
         {
             var p = e.P;
             if (p.pickedUp || !HasCarReadout(e.Meter)) return null;
             var ts = p.tosave;
+            bool glued = ts != null && ts.attachable != null && ts.attachable.attached;
+            if (p.physlock == null && !glued) return null;
             if (ts != null && ts.attachable != null && ts.attachable.slot != null) return null;
             var car = p.GetComponentInParent<carscript>();
             if (car == null || car.gameObject == p.gameObject) return null;
@@ -132,14 +131,26 @@ namespace MountAnything
             return m.leds != null && m.leds.Length > 0;
         }
 
-        /// A gauge destroyed while in a car leaves its list at once (the car's Update would throw on it every frame).
-        /// Added the first time the gauge goes in a car and kept: out of a car it does nothing.
-        private class GaugeGone : MonoBehaviour
+        /// On every gauge once it has been physlocked or mounted, and kept. Unity calls it when the gauge gets a new
+        /// parent or anything above it does (picked up, slotted, glued elsewhere, moved to another car, the part it is
+        /// glued on taken off the car), and when it is switched back on; it does nothing else, so a gauge left alone costs
+        /// nothing.
+        private sealed class GaugeWatch : MonoBehaviour
         {
-            public Entry E;
+            public pickupable P;
+            public meterscript Meter;
+            public carscript Car;
+            public float Factor = 1f;
+
+            private void OnTransformParentChanged() => Dirty.Add(this);
+            private void OnEnable() => Dirty.Add(this);
+
+            /// Destroyed in a car: out of its list at once (the car's Update would throw on it every frame).
             private void OnDestroy()
             {
-                if (E != null && E.Car != null) { Leave(E); GoneLeaves++; }
+                All.Remove(this);
+                Dirty.Remove(this);
+                if (Car != null) { Leave(this); GoneLeaves++; }
             }
         }
 
