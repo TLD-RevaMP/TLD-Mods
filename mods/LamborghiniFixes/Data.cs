@@ -448,5 +448,10 @@ namespace LamborghiniFixes
         // Car 11's tail (body, lights and bumper slot end at z = -1.72): the body colliders copied from Car 10 reach
         // to -1.97 and are cut back to here.
         internal const float TailZ = -1.74f;
+
+        // Car 10's foot rests relative to its pedals (LLPos = clutch + (-0.019, 0.078, 0.093), RLPos = gas + (-0.007,
+        // 0.002, 0.110)), put on Car 11's clutch (-0.354, -0.282, 1.067) and gas (-0.153, -0.345, 1.156).
+        internal static readonly Vector3 LeftFoot = new Vector3(-0.373f, -0.204f, 1.160f);
+        internal static readonly Vector3 RightFoot = new Vector3(-0.160f, -0.343f, 1.266f);
     }
 }

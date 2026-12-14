@@ -21,7 +21,7 @@ namespace LamborghiniFixes
             var notes = new List<string>
             {
                 TrimTail(colliders, car), Shell(colliders, car), Windscreen(colliders, car), RearGlassAndTunnel(colliders, car),
-                Frunk(colliders, car), MoveMounts(car),
+                Frunk(colliders, car), MoveMounts(car), FootRests(car), RearHandbrake(car),
             };
             Plugin.Log.LogInfo(car.name + ": " + string.Join("; ", notes));
         }
@@ -263,6 +263,29 @@ namespace LamborghiniFixes
             }
             else Plugin.Log.LogWarning("no glovebox mount GloveStoreMount");
             return moved + " storage boxes moved";
+        }
+
+        // ---- driver ----------------------------------------------------------------------------------------------
+        // The driver's feet rest where Car10's do relative to its pedals.
+        private static string FootRests(Transform car)
+        {
+            var ll = car.Find("LLPos"); var rl = car.Find("RLPos");
+            if (!ll || !rl) return "no foot rests";
+            ll.localPosition = Data.LeftFoot; rl.localPosition = Data.RightFoot;
+            return "foot rests at the pedals";
+        }
+
+        // The game put Car11's handbrake on the front wheels; every other car has it on the rear ones.
+        private static string RearHandbrake(Transform car)
+        {
+            var cs = car.GetComponent<carscript>();
+            if (!cs || cs.WHHandBrake == null) return "no carscript";
+            var rear = new List<WheelCollider>();
+            foreach (var wc in car.GetComponentsInChildren<WheelCollider>(true))
+                if (wc.name == "RL" || wc.name == "RR") rear.Add(wc);
+            if (rear.Count != 2) return "rear wheels not found: handbrake left as it is";
+            cs.WHHandBrake = rear;
+            return "handbrake on the rear wheels";
         }
 
         // ---- door glass ------------------------------------------------------------------------------------------
