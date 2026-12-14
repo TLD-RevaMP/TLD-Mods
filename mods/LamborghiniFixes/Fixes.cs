@@ -39,6 +39,7 @@ namespace LamborghiniFixes
                 Engine(car.transform);
                 FuelCap.Make(car.transform, db.items[CoolantId]);
                 BodyMirrorsOff(car.transform);
+                Body.Apply(car.transform);
             }
 
             // the new parts are made in place in the Full car, then copied out as items of their own
@@ -253,35 +254,18 @@ namespace LamborghiniFixes
 
         // ---- doors -----------------------------------------------------------------------------------------------
         // The door's movable window (Car10's glass, with the glass collider that stops a player's reach) is switched
-        // off, and the door's own glass has no collider: aiming through a closed window reached the seat (5 of 15
-        // aims). The door's glass collider now covers its own glass, sloped as the glass is. The mirror goes on too.
+        // off, and the door's own glass had no collider: aiming through a closed window reached the seat (5 of 15
+        // aims), and Car10's window frame bar stood 20 cm outside the glass. Strips on the door's own sloped glass now
+        // (Body.DoorGlass), placed by the door's pose on the Full car. The mirror goes on too.
         private static void Door(Transform item, Transform car)
         {
             bool left = item.name.Contains("FL");
             var hinge = item.Find(left ? "FLDoor" : "FRDoor"); if (!hinge) return;
-            // the door's own window glass (the main pane; the small front pane lies inside its box)
-            var glass = hinge.GetComponentsInChildren<Renderer>(true).Where(r => r.transform.parent == hinge && r.name.EndsWith("windows outer (1)")).ToArray();
-            var oldGlass = hinge.GetComponentsInChildren<BoxCollider>(true).FirstOrDefault(c => c.name == "ColliderGlass");
-            if (glass.Length > 0 && oldGlass)
-            {
-                // the glass in the hinge's frame. The meshes can't be read, only their boxes: the pane leans in (its
-                // bottom edge outboard, its top inboard, as the side glass of a wedge does), so it runs corner to corner
-                var b = BoxIn(glass, hinge);
-                var outboard = hinge.InverseTransformDirection(car.TransformDirection(left ? Vector3.left : Vector3.right));
-                float sx = Mathf.Sign(outboard.x);
-                var a = new Vector3(b.center.x + sx * b.extents.x, b.min.y, b.center.z);
-                var c = new Vector3(b.center.x - sx * b.extents.x, b.max.y, b.center.z);
-                var up = (c - a); float len = up.magnitude; up /= len;
-                var go = oldGlass.gameObject;
-                go.transform.SetParent(hinge, false);
-                go.transform.localPosition = (a + c) / 2;
-                go.transform.localRotation = Quaternion.LookRotation(Vector3.forward, up);
-                go.transform.localScale = Vector3.one;
-                oldGlass.center = Vector3.zero;
-                oldGlass.size = new Vector3(0.025f, len, b.size.z);
-                go.SetActive(true);
-                go.name = "DoorGlassCollider";
-            }
+            var slot = Need(car, left ? "Slots/FLDoorSlot" : "Slots/FRDoorSlot");
+            var fullDoor = slot.GetComponentsInChildren<attachablescript>(true).FirstOrDefault();
+            var fullHinge = fullDoor ? fullDoor.transform.Find(left ? "FLDoor" : "FRDoor") : null;
+            if (fullHinge) Plugin.Log.LogInfo(item.name + " glass: " + Body.DoorGlass(item, hinge, left, car.worldToLocalMatrix * fullHinge.localToWorldMatrix));
+            else Plugin.Log.LogWarning(item.name + ": no door on the Full car, its glass left as it is");
             DoorMirror(item, hinge, car, left);
         }
 
