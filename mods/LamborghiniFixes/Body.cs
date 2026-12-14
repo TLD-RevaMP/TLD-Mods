@@ -21,6 +21,7 @@ namespace LamborghiniFixes
             var notes = new List<string>
             {
                 TrimTail(colliders, car), Shell(colliders, car), Windscreen(colliders, car), RearGlassAndTunnel(colliders, car),
+                Frunk(colliders, car), MoveMounts(car),
             };
             Plugin.Log.LogInfo(car.name + ": " + string.Join("; ", notes));
         }
@@ -188,6 +189,80 @@ namespace LamborghiniFixes
                 n++;
             }
             return n + " tunnel and rear window colliders";
+        }
+
+        // ---- frunk -----------------------------------------------------------------------------------------------
+        // Under the front lid: a floor and walls, and the game's colliders inside the frunk off (Car10's fixed lid among
+        // them, which stayed behind when the lid opened). The trunk storage box holds items only while a front lid is
+        // fitted and shut: the game's own rule for a storage box under a part (mountStuff: the slot's part, its control
+        // under 0.1).
+        private static string Frunk(Transform colliders, Transform car)
+        {
+            var holder = colliders.Find(Marker);
+            var like = Like(colliders);
+            int off = 0;
+            foreach (var bc in colliders.GetComponentsInChildren<BoxCollider>(true))
+            {
+                if (!bc.enabled || bc.isTrigger || bc.transform.IsChildOf(holder)) continue;
+                var c = car.InverseTransformPoint(bc.transform.TransformPoint(bc.center));
+                if (c.z > Data.LidHinge.z + 0.02f && c.z < 2.418f && Mathf.Abs(c.x) < Data.LidHalfWidth(c.z) && c.y > -0.37f && c.y < Data.LidY(c.z) + 0.04f)
+                { bc.enabled = false; off++; }
+            }
+            var walls = new GameObject("Frunk").transform;
+            walls.SetParent(holder, false);
+            walls.gameObject.layer = holder.gameObject.layer;
+            Boxes(walls, ToColliders(colliders, car), Data.FrunkBoxes, like);
+            var ms = car.Find("TrunkMount") ? car.Find("TrunkMount").GetComponent<mountStuff>() : null;
+            var lidSlot = car.Find("Slots/HoodSlot/HoodSlotCollider");
+            var ps = lidSlot ? lidSlot.GetComponent<partslotscript>() : null;
+            string store = "no trunk mount or lid slot: frunk storage left as it was";
+            if (ms && ps)
+            {
+                ms.slot = new[] { ps };
+                ms.susable = new usablescript[0];
+                ms.invertsusable = new usablescript[0];
+                ms.stillUseSlotAndUsable = true;
+                store = "frunk storage while the front lid is fitted and shut";
+            }
+            return $"frunk: {Data.FrunkBoxes.Length} floor and wall colliders, {off} game colliders inside off, {store}";
+        }
+
+        // ---- storage ---------------------------------------------------------------------------------------------
+        // The storage boxes (the mounts' "Cube" child) moved to Car11's cabin, dashboard, frunk and engine bay; the
+        // glovebox mount (Car11 has no glovebox) gets the console between the seats. Names, order and storage types
+        // stay.
+        private static string MoveMounts(Transform car)
+        {
+            int moved = 0;
+            foreach (var m in Data.Mounts)
+            {
+                var mount = car.Find(m.Mount);
+                var cube = mount ? mount.Find("Cube") : null;
+                if (!cube) { Plugin.Log.LogWarning("no storage box " + m.Mount + "/Cube"); continue; }
+                cube.position = car.TransformPoint(m.Center);
+                cube.rotation = car.rotation * Quaternion.Euler(m.Euler);
+                cube.localScale = m.Size;
+                moved++;
+            }
+            var glove = car.Find("GloveStoreMount");
+            var ms = glove ? glove.GetComponent<mountStuff>() : null;
+            if (ms)
+            {
+                var tray = glove.GetComponent<BoxCollider>();
+                if (tray) tray.enabled = false;
+                glove.localPosition = Data.GloveOrigin; glove.localRotation = Quaternion.identity; glove.localScale = Vector3.one;
+                var zone = new GameObject("Car11StorageZone");
+                zone.SetActive(false);
+                zone.transform.SetParent(glove, false);
+                zone.transform.position = car.TransformPoint(Data.GloveZone.Center);
+                zone.transform.rotation = car.rotation;
+                zone.transform.localScale = Data.GloveZone.Size;
+                ms.col = zone.AddComponent<BoxCollider>();
+                ms.col.enabled = false;
+                moved++;
+            }
+            else Plugin.Log.LogWarning("no glovebox mount GloveStoreMount");
+            return moved + " storage boxes moved";
         }
 
         // ---- door glass ------------------------------------------------------------------------------------------

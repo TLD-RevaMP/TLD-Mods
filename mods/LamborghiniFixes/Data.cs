@@ -9,6 +9,12 @@ namespace LamborghiniFixes
     {
         internal struct Box { public Vector3 Center, Size; public Box(float cx, float cy, float cz, float sx, float sy, float sz) { Center = new Vector3(cx, cy, cz); Size = new Vector3(sx, sy, sz); } }
 
+        internal struct MountBox
+        {
+            public string Mount; public Vector3 Center, Euler, Size;
+            public MountBox(string mount, Vector3 center, Vector3 euler, Vector3 size) { Mount = mount; Center = center; Euler = euler; Size = size; }
+        }
+
         // The body's top surface where Car11full has no collider under it: measured with RevaMP's dev probe (a height
         // map of the body's meshes by sliced orthographic renders, against the car's own Default/Glass colliders by rays,
         // 2.5 cm cells), merged on a 5 cm grid into runs whose tops differ by at most 3 cm. The nose and the rear quarters
@@ -381,6 +387,63 @@ namespace LamborghiniFixes
             new Box(-0.495f, 0.414f, 0.359f, 0.020f, 0.076f, 0.601f),
         };
         internal static readonly Vector3 GlassForward = new Vector3(0.034f, -0.044f, 0.998f), GlassUp = new Vector3(0.796f, 0.605f, 0.000f);
+
+        // The front lid ("hood.001", its own mesh: a single sheet, y = 0.690 - 0.381 z, |x| <= 0.363 at its rear edge to
+        // 0.463 at the nose, z 1.663..2.438; the hood part covers it).
+        internal const float LidTilt = 20.86f;
+        internal static readonly Vector3 LidHinge = new Vector3(0f, 0.057f, 1.663f);
+        internal static float LidY(float z) => 0.6902f - 0.3810f * z;
+        internal static float LidHalfWidth(float z) => 0.363f + 0.1333f * (z - 1.675f);
+        // The frunk under the lid (the body's own floor at y -0.38, rising to -0.26 at the nose): its floor in steps, its
+        // side walls just outside the opening, the wall under the hinge and the lip at the nose. The 0.1.0 boxes that
+        // filled the nose under the lid are gone (those that reached in from the sides are cut back to the opening), and
+        // the game's colliders inside the frunk are switched off.
+        internal static readonly Box[] FrunkBoxes =
+        {
+            new Box(0.000f, -0.400f, 1.915f, 0.960f, 0.040f, 0.590f),
+            new Box(0.000f, -0.370f, 2.235f, 0.960f, 0.040f, 0.050f),
+            new Box(0.000f, -0.330f, 2.285f, 0.960f, 0.040f, 0.050f),
+            new Box(0.000f, -0.290f, 2.335f, 0.960f, 0.040f, 0.050f),
+            new Box(0.000f, -0.280f, 2.415f, 0.960f, 0.040f, 0.110f),
+            new Box(0.412f, -0.172f, 1.760f, 0.040f, 0.457f, 0.194f),
+            new Box(-0.412f, -0.172f, 1.760f, 0.040f, 0.457f, 0.194f),
+            new Box(0.438f, -0.209f, 1.954f, 0.040f, 0.383f, 0.194f),
+            new Box(-0.438f, -0.209f, 1.954f, 0.040f, 0.383f, 0.194f),
+            new Box(0.464f, -0.246f, 2.147f, 0.040f, 0.309f, 0.194f),
+            new Box(-0.464f, -0.246f, 2.147f, 0.040f, 0.309f, 0.194f),
+            new Box(0.490f, -0.282f, 2.341f, 0.040f, 0.235f, 0.194f),
+            new Box(-0.490f, -0.282f, 2.341f, 0.040f, 0.235f, 0.194f),
+            new Box(0.000f, -0.179f, 1.643f, 0.800f, 0.442f, 0.040f),
+            new Box(0.000f, -0.265f, 2.453f, 0.940f, 0.070f, 0.030f),
+        };
+
+        // The frunk's storage box (the trunk mount): tilted like the lid, 2 cm under it, from the floor up; it holds
+        // items only while the front lid is fitted and shut, like other cars' trunks. Centre in the car's space, size in
+        // the lid's frame.
+        internal static readonly Box FrunkZone = new Box(0.000f, -0.192f, 1.964f, 0.700f, 0.210f, 0.600f);
+
+        // Storage (the game's physics lock: a loose item inside a box is held by the car). Every space a player can put
+        // something in: the cabin (each side from the floor to the door's top, behind the seats to the dashboard; the
+        // space above the seats under the roof; the dashboard under the windscreen, parallel to the glass; the console
+        // between the seats), the frunk, the open engine bay and the driver's sun visor. The tunnel is solid, so nothing
+        // is in it.
+        // The boxes stay inside the glass and under the roof, so nothing outside the car is caught. Boxes in the car's
+        // space (centre, Euler, size). The mounts keep their names, order and storage types.
+        internal static readonly MountBox[] Mounts =
+        {
+            new MountBox("PassengerMount", new Vector3(0.43f, -0.125f, 0.56f), Vector3.zero, new Vector3(0.62f, 0.59f, 1.32f)),   // passenger side, floor to door top
+            new MountBox("PassengerMount (2)", new Vector3(-0.43f, -0.125f, 0.56f), Vector3.zero, new Vector3(0.62f, 0.59f, 1.32f)), // driver side
+            new MountBox("PassengerMount (1)", new Vector3(0f, 0.265f, 0.39f), Vector3.zero, new Vector3(1.10f, 0.19f, 0.82f)),      // above the seats, under the roof and the windscreen
+            new MountBox("PassengerMount (3)", new Vector3(0f, 0.115f, 1.105f), new Vector3(WindscreenTilt, 0f, 0f), new Vector3(1.16f, 0.22f, 0.56f)), // the dashboard, under the windscreen
+            new MountBox("TrunkMount", new Vector3(0.000f, -0.192f, 1.964f), new Vector3(LidTilt, 0f, 0f), new Vector3(0.700f, 0.210f, 0.600f)), // the frunk (Frunk ties it to the front lid part)
+            new MountBox("EngineMount", new Vector3(0f, 0.00f, -0.66f), Vector3.zero, new Vector3(1.00f, 0.50f, 0.56f)),            // open engine bay
+            new MountBox("Hidemount", new Vector3(-0.33f, 0.37f, 0.72f), Vector3.zero, new Vector3(0.30f, 0.05f, 0.20f)),          // driver's sun visor
+        };
+
+        // The glovebox mount (Car 11 has no glovebox): its storage box is the console between the seats, on top of the
+        // tunnel. Its own collider (Car 10's glovebox tray) is switched off; the storage box is a box of its own.
+        internal static readonly Box GloveZone = new Box(0f, -0.015f, 0.50f, 0.26f, 0.37f, 1.10f);
+        internal static readonly Vector3 GloveOrigin = new Vector3(0f, -0.04f, 0.47f);   // the mount's own place (stored items are saved relative to it)
 
         // Car 11's tail (body, lights and bumper slot end at z = -1.72): the body colliders copied from Car 10 reach
         // to -1.97 and are cut back to here.
