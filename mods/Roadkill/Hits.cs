@@ -123,6 +123,9 @@ namespace Roadkill
             Kills++;
             if (!Plugin.Enabled.Value || !Last.TryGetValue(who, out var t) || t.Car == null || Time.time - t.Time > WindowS) return;
             Last.Remove(who);
+            // a fleeing rabbit meets the car slower than the car goes: the car's own speed counts too
+            float carSpeed = SpeedOf(t.Car);
+            t.Speed = Mathf.Max(t.Speed, carSpeed * 0.8f);
             if (t.Speed * 3.6f < Plugin.MinKmh.Value) { TooSlow++; return; }
             // In a session only the machine that runs the car decides (RevaMP gives it the creature before the touch).
             if (!Revamp.Simulated(t.Car.transform.root.gameObject)) return;
@@ -217,7 +220,8 @@ namespace Roadkill
                 if ((car.transform.position - chest).sqrMagnitude > 15f * 15f) continue;
                 foreach (var col in car.transform.root.GetComponentsInChildren<Collider>(false))
                 {
-                    if (col == null || col.isTrigger || !col.enabled) continue;
+                    if (col == null || col.isTrigger || !col.enabled || col is WheelCollider) continue;
+                    if (col.GetComponentInParent<gumiscript>() != null || col.GetComponentInParent<wheelscript>() != null) continue;   // the blood goes on the body, not a tyre
                     if (col is MeshCollider mc && !mc.convex) continue;   // ClosestPoint needs a convex shape
                     var q = col.ClosestPoint(chest);
                     float d = (q - chest).magnitude;

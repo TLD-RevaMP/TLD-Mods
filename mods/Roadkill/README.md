@@ -1,17 +1,27 @@
 # Roadkill
 
-Run over a rabbit and it leaves blood: a burst of blood where the car hits it, and blood splats on the car exactly
-where it hit, with the same splatter the game draws inside the car after a crash.
+Run something over and it leaves blood: a burst of blood where the car hits it, blood splats on the car exactly where
+it hit (the same splatter the game draws inside the car after a crash), blood on the body, and a stain on the road.
+Rabbits, the mansion's workers and players all count.
 
-- **Splats** land on the panel the rabbit hit (grille, bumper, hood; more of them, and higher up, the faster the car
-  was). Each one sits on its part: a door or bumper with blood on it keeps the blood when it comes off.
-- **Cleaning:** the sponge and the cleaning spray wash splats off, stroke by stroke, like the windscreen blood. In TLD
-  RevaMP's Hardcore mode its cleaning rules apply.
+- **Splats** land on the panel that was hit (grille, bumper, hood; more of them, and higher up, the faster the car
+  was; a person leaves more than a rabbit). Each one sits on its part: a door or bumper with blood on it keeps the blood
+  when it comes off. Tyres stay clean.
+- **The body** gets blood where the car hit it, and darkens toward blood red (a player's corpse keeps its clothes'
+  colours and gets the blood marks only).
+- **The road** gets a stain under the hit, and after a hard hit a smear where the body comes to rest. Stains stay for
+  good; only the ones near you are drawn.
+- **Cleaning:** the sponge and the cleaning spray wash splats off the car, stroke by stroke, like the windscreen blood.
+  In TLD RevaMP's Hardcore mode its cleaning rules apply: blood on a part that isn't bodywork (a headlight) stays until
+  the part is swapped.
 - **Looks only:** the game's own windscreen blood, which kills the driver on the next crash, is never set by this mod.
-- **Saved:** with [TLD RevaMP](https://github.com/TLD-RevaMP/TLD-RevaMP) (object data, API 7) splats are saved with the
-  world. Without it they last until the car is loaded again.
+- **Saved:** with [TLD RevaMP](https://github.com/TLD-RevaMP/TLD-RevaMP) (object data, API 7) splats and body blood are
+  saved with the world. Road stains are saved next to the save (`<save>.roadkill`), with or without RevaMP.
+- **Multiplayer** (TLD RevaMP): every player sees the same burst, splats, body blood and stains, a player who joins later
+  gets them too, and washing another player's car cleans it for everyone. Every player needs the mod.
 
-A kill counts when a car hits the rabbit at 25 km/h or faster and it dies right away. Shots and falls leave no splats.
+A kill counts when a car hits at 25 km/h or faster and the creature dies right away; a player counts when a car that
+fast is right at them when the game kills them. Shots and falls leave no blood.
 
 ## Settings
 
@@ -19,13 +29,17 @@ A kill counts when a car hits the rabbit at 25 km/h or faster and it dies right 
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `Gore.Enabled` | true | Off: no blood from roadkill (splats already on cars stay until washed) |
+| `Gore.Enabled` | true | Off: no blood from roadkill (blood already there stays until washed) |
 | `Gore.MinKmh` | 25 | The slowest hit that counts |
 | `Gore.MaxSplatsPerPart` | 24 | Splats kept on one body or part; the oldest goes first |
 | `Gore.SplatDarkness` | 2 | How many times the game's blood projector is drawn per splat (1 is pale in daylight) |
+| `Gore.BodyBlood` | true | Blood on the body of what was run over |
+| `Gore.BodyTint` | 0.5 | How far a run-over body darkens toward blood red (0: blood marks only) |
+| `Gore.RoadStains` | true | Stains on the road; off hides them (they stay saved) |
+| `Gore.StainRangeM` | 80 | Stains are drawn this near (the 48 nearest at most) |
 | `Debug.Verbose` | false | Logs every splat |
 
-The game's own "reduced gibs" setting halves the blood.
+The game's own "reduced gibs" setting halves the blood: fewer drops and splats, no smears, a lighter body.
 
 ## Building
 

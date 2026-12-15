@@ -54,7 +54,8 @@ namespace Roadkill
         internal static void FromHit(Hits.Kill k, float strength, Vector3 travel)
         {
             if (!Plugin.RoadStains.Value) return;
-            float size = (k.Human ? 0.55f : 0.32f) * Mathf.Lerp(0.8f, 1.3f, strength) * (k.Kind == Kind.Rabbit ? Mathf.Lerp(0.8f, 1.2f, k.Size) : 1f);
+            // the game's splatter fills a part of its picture: a projector this big leaves a stain about half as wide
+            float size = (k.Human ? 1.3f : 0.75f) * Mathf.Lerp(0.8f, 1.3f, strength) * (k.Kind == Kind.Rabbit ? Mathf.Lerp(0.8f, 1.2f, k.Size) : 1f);
             if (Ground(k.T.Point, k.T.Car.transform.root, k.Body, out var at))
                 Net.SendStain(New(at, travel, size, Impact, strength));
             if (k.Body != null && strength > 0.3f && !Plugin.Reduced)
@@ -204,7 +205,7 @@ namespace Roadkill
                 if (r != null) mask |= 1 << r.gameObject.layer;
             }
             float size = s.Size / 100f, strength = s.Strength / 255f;
-            int layers = Mathf.Clamp(Plugin.Layers.Value + (strength > 0.6f ? 1 : 0), 1, 3);
+            int layers = Mathf.Clamp(Plugin.Layers.Value + 1 + (strength > 0.6f ? 1 : 0), 2, 4);   // asphalt is dark: one more than on a car
             for (int i = 0; i < layers; i++)
             {
                 var p = new GameObject("Projector").AddComponent<Projector>();

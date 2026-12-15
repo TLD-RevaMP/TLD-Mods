@@ -66,8 +66,13 @@ namespace Roadkill
             if (near < 0) return 0;
             var st = new State { Tint = Mathf.Lerp(0.25f, 0.6f, strength) * (Plugin.Reduced ? 0.6f : 1f) * Plugin.BodyTint.Value / 0.5f };
             float size = (k.Human ? 0.28f : 0.13f) * Mathf.Lerp(0.8f, 1.2f, k.Kind == Kind.Rabbit ? k.Size : 1f) * Mathf.Lerp(0.8f, 1.25f, strength);
+            // where it was hit, and the trunk from that side and the other (a body thrown and turned over still shows it)
             st.Marks.Add(MarkOn(limbs[near], (byte)near, k.T.Into, size));
-            if (main >= 0 && main != near && strength > 0.45f && !Plugin.Reduced) st.Marks.Add(MarkOn(limbs[main], (byte)main, k.T.Into, size * 0.8f));
+            if (main >= 0)
+            {
+                if (main != near) st.Marks.Add(MarkOn(limbs[main], (byte)main, k.T.Into, size * 1.1f));
+                if (!Plugin.Reduced) st.Marks.Add(MarkOn(limbs[main], (byte)main, -k.T.Into, size * 0.9f));
+            }
             Apply(body, st);
             Bled++;
             Data.MarkDirty(body);
@@ -97,7 +102,7 @@ namespace Roadkill
             int mask = 0;
             foreach (var r in body.GetComponentsInChildren<Renderer>(true)) mask |= 1 << r.gameObject.layer;
             foreach (var l in limbs) if (l != null) mask |= 1 << l.gameObject.layer;
-            int layers = Mathf.Clamp(Plugin.Layers.Value, 1, 3);
+            int layers = Mathf.Clamp(Plugin.Layers.Value + 1, 1, 4);   // fur and clothes: one more than on a car
             foreach (var m in st.Marks)
             {
                 if (m.Limb >= limbs.Length || limbs[m.Limb] == null) continue;
