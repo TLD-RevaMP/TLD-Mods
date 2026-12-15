@@ -34,6 +34,8 @@ namespace Roadkill
         internal static ConfigEntry<float> BodyTint;
         internal static ConfigEntry<bool> RoadStains;
         internal static ConfigEntry<float> StainRangeM;
+        internal static ConfigEntry<float> StainSize, CorpseTint;
+        internal static ConfigEntry<bool> CorpsePool;
         internal static ConfigEntry<bool> Verbose;
 
         private void Awake()
@@ -48,8 +50,13 @@ namespace Roadkill
                 "How dark blood is: the game's blood laid this many times over (once is pale in daylight). Drawn in one go either way.", new AcceptableValueRange<int>(1, 3)));
             BodyBlood = Config.Bind("Gore", "BodyBlood", true, "Blood on the body of what was run over (rabbits, mansion workers, a player's corpse).");
             BodyTint = Config.Bind("Gore", "BodyTint", 0.5f, new ConfigDescription(
-                "How far a run-over body darkens toward blood red (0: only the blood marks; not on a player's corpse).", new AcceptableValueRange<float>(0f, 1f)));
+                "How far a run-over body darkens toward blood red (0: only the blood marks).", new AcceptableValueRange<float>(0f, 1f)));
+            CorpseTint = Config.Bind("Gore", "CorpseTint", 0.45f, new ConfigDescription(
+                "A run-over player's corpse: how far its clothes darken toward blood red at most (the game draws no blood marks on a player's model).", new AcceptableValueRange<float>(0f, 1f)));
+            CorpsePool = Config.Bind("Gore", "CorpsePool", false, "A pool of blood on the ground under a run-over player's corpse, where it comes to rest.");
             RoadStains = Config.Bind("Gore", "RoadStains", true, "A blood stain on the road under each roadkill, and a smear where a thrown body stops. They stay with the world.");
+            StainSize = Config.Bind("Gore", "StainSize", 1f, new ConfigDescription(
+                "How big road stains are (1: as made; new stains only).", new AcceptableValueRange<float>(0.4f, 2.5f)));
             StainRangeM = Config.Bind("Gore", "StainRangeM", 80f, new ConfigDescription(
                 "Road stains are drawn within this distance (m); the 48 nearest at most.", new AcceptableValueRange<float>(20f, 300f)));
             Verbose = Config.Bind("Debug", "Verbose", false, "Log every hit and every splat.");

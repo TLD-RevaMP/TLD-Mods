@@ -36,6 +36,9 @@ fast is right at them when the game kills them. Shots and falls leave no blood.
 | `Gore.SplatDarkness` | 2 | How dark blood is: the game's blood laid this many times over (1 is pale in daylight); drawn once either way |
 | `Gore.BodyBlood` | true | Blood on the body of what was run over |
 | `Gore.BodyTint` | 0.5 | How far a run-over body darkens toward blood red (0: blood marks only) |
+| `Gore.CorpseTint` | 0.45 | How far a run-over player's corpse darkens at most (the game draws no blood marks on a player) |
+| `Gore.CorpsePool` | false | A pool of blood under a run-over player's corpse, where it comes to rest |
+| `Gore.StainSize` | 1 | How big new road stains are |
 | `Gore.RoadStains` | true | Stains on the road; off hides them (they stay saved) |
 | `Gore.StainRangeM` | 80 | Stains are drawn this near (the 48 nearest at most) |
 | `Debug.Verbose` | false | Logs every splat |

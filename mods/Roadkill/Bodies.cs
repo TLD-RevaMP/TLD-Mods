@@ -100,7 +100,7 @@ namespace Roadkill
             Clear(body);
             ByBody[body] = st;
             st.Dressed = body.GetComponentInChildren<playermodeloutfitscript>(true) != null;
-            if (st.Dressed) st.Tint = Mathf.Min(st.Tint, 0.45f);   // the whole outfit takes it: not as far
+            if (st.Dressed) st.Tint = Mathf.Min(st.Tint, Plugin.CorpseTint.Value);   // the whole outfit takes it: not as far
             var limbs = Limbs(body);
             // only the body's own layers: the road and the car under it stay clean
             int mask = 0;

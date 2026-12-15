@@ -55,11 +55,12 @@ namespace Roadkill
         {
             if (!Plugin.RoadStains.Value) return;
             // the game's splatter fills a part of its picture: a projector this big leaves a stain about half as wide
-            float size = (k.Human ? 1.3f : 0.75f) * Mathf.Lerp(0.8f, 1.3f, strength) * (k.Kind == Kind.Rabbit ? Mathf.Lerp(0.8f, 1.2f, k.Size) : 1f);
+            float size = (k.Human ? 1.3f : 0.75f) * Mathf.Lerp(0.8f, 1.3f, strength) * (k.Kind == Kind.Rabbit ? Mathf.Lerp(0.8f, 1.2f, k.Size) : 1f) * Plugin.StainSize.Value;
             if (Ground(k.T.Point, k.T.Car.transform.root, k.Body, out var at))
                 Net.SendStain(New(at, travel, size, Impact, strength));
-            if (k.Body != null && strength > 0.3f && !Plugin.Reduced)
-                Watching.Add(new Watch { Body = k.Body, Hit = at, Travel = travel, Size = size * 1.4f, Strength = strength, Until = Time.time + 8f });
+            bool pool = k.Kind == Kind.Player && Plugin.CorpsePool.Value;
+            if (k.Body != null && ((strength > 0.3f && !Plugin.Reduced) || pool))
+                Watching.Add(new Watch { Body = k.Body, Hit = at, Travel = travel, Size = size * 1.4f, Strength = strength, Until = Time.time + 8f, Pool = pool });
         }
 
         private static Stain New(Vector3 at, Vector3 heading, float size, byte kind, float strength)
@@ -95,7 +96,7 @@ namespace Roadkill
         }
 
         // the body after a hard hit: thrown down the road, it leaves a smear where it stops
-        private struct Watch { public GameObject Body; public Vector3 Hit; public Vector3 Travel; public float Size, Strength, Until, StillSince; }
+        private struct Watch { public GameObject Body; public Vector3 Hit; public Vector3 Travel; public float Size, Strength, Until, StillSince; public bool Pool; }
         private static readonly List<Watch> Watching = new List<Watch>();
 
         private static void WatchBodies()
@@ -119,6 +120,12 @@ namespace Roadkill
                 bool still = w.StillSince > 0f && Time.time - w.StillSince > 0.4f;
                 if (!still && Time.time < w.Until) { Watching[i] = w; continue; }
                 Watching.RemoveAt(i);
+                if (w.Pool)
+                {
+                    // a corpse's pool, where it lies (round, darker), also when it fell where it was hit
+                    if (Ground(trunk.position, null, w.Body, out var pat)) Net.SendStain(New(pat, w.Travel, w.Size * 0.8f, Impact, Mathf.Max(w.Strength, 0.7f)));
+                    continue;
+                }
                 // only a body that went somewhere: a rabbit that dropped where it was hit has its stain already
                 if ((trunk.position - w.Hit).sqrMagnitude < 3f * 3f) continue;
                 if (Ground(trunk.position, null, w.Body, out var at)) Net.SendStain(New(at, w.Travel, w.Size, Smear, w.Strength));
@@ -196,17 +203,21 @@ namespace Roadkill
             var go = new GameObject("RoadkillStain");
             Place(go, s);
             // only the ground it lies on (its own layer, and the terrain's): a car or a player over it stays clean
-            int mask = 1 << 17;
+            int mask = 1 << 17, layer = 17;
             var at = mainscript.UnityPosFromGlobal(s.At);
             if (Physics.Raycast(at + Vector3.up * 0.5f, Vector3.down, out var h, 3f, ~0, QueryTriggerInteraction.Ignore) && h.collider != null)
             {
                 mask |= 1 << h.collider.gameObject.layer;
                 var r = h.collider.GetComponent<Renderer>();
                 if (r != null) mask |= 1 << r.gameObject.layer;
+                layer = r != null ? r.gameObject.layer : h.collider.gameObject.layer;   // drawn by the camera that draws that ground
             }
             float size = s.Size / 100f, strength = s.Strength / 255f;
+            float aspect = s.Kind == Smear ? 0.45f : 0.75f;   // long along the heading
             int layers = Mathf.Clamp(Plugin.Layers.Value + 1 + (strength > 0.6f ? 1 : 0), 2, 4);   // asphalt is dark: one more than on a car
             var baked = Shade.For(layers, 0.75f, (1f - 0.5f) / (1.6f - 0.5f));   // all of them in one draw
+            var heading = Quaternion.Euler(0f, s.Yaw * (360f / 256f), 0f) * Vector3.forward;
+            if (baked != null && Decal.Usable && Decal.Make(go, at, heading, size, size * aspect, mask, layer, baked)) { Shown[s.Id] = go; return; }
             if (baked != null) layers = 1;
             for (int i = 0; i < layers; i++)
             {
@@ -215,7 +226,7 @@ namespace Roadkill
                 p.material = baked ?? Splats.Mat;
                 p.orthographic = true;
                 p.orthographicSize = size * (i == 0 ? 1f : 0.75f);
-                p.aspectRatio = s.Kind == Smear ? 0.45f : 0.75f;   // long along the heading (the projector's up)
+                p.aspectRatio = aspect;   // long along the heading (the projector's up)
                 p.nearClipPlane = 0.5f;
                 p.farClipPlane = 1.6f;
                 p.ignoreLayers = ~mask;
