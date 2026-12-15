@@ -17,8 +17,9 @@ Rabbits, the mansion's workers and players all count.
 - **Looks only:** the game's own windscreen blood, which kills the driver on the next crash, is never set by this mod.
 - **Saved:** with [TLD RevaMP](https://github.com/TLD-RevaMP/TLD-RevaMP) (object data, API 7) splats and body blood are
   saved with the world. Road stains are saved next to the save (`<save>.roadkill`), with or without RevaMP.
-- **Multiplayer** (TLD RevaMP): every player sees the same burst, splats, body blood and stains, a player who joins later
-  gets them too, and washing another player's car cleans it for everyone. Every player needs the mod.
+- **Multiplayer** (TLD RevaMP): built so that every player sees the same burst, splats, body blood and stains, a player
+  who joins later gets them too, and washing another player's car cleans it for everyone. Every player needs the mod.
+  Not tried with two players yet.
 
 A kill counts when a car hits at 25 km/h or faster and the creature dies right away; a player counts when a car that
 fast is right at them when the game kills them. Shots and falls leave no blood.

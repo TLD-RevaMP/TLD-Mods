@@ -23,7 +23,7 @@ namespace Roadkill
     [BepInDependency("tldrevamp.core", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "tldrevamp.roadkill", Version = "0.1.0";
+        public const string Guid = "tldrevamp.roadkill", Version = "0.2.0";
 
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> Enabled;
