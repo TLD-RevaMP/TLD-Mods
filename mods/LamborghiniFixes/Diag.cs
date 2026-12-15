@@ -250,7 +250,8 @@ namespace LamborghiniFixes
             var car = go.transform;
             string Part(string slot) { var s = car.Find(slot); var a = s ? s.GetComponentsInChildren<attachablescript>(true).FirstOrDefault() : null; return a ? a.name.Replace("(Clone)", "") + "#" + a.GetComponent<tosaveitemscript>().id : "EMPTY"; }
             return "hood " + Part("Slots/HoodSlot") + ", gauges " + string.Join(" ", new[] { "Kmh", "Indicators", "Fuel", "Temp", "OilTemp", "Oil", "Battery" }.Select(x => Part("Slots/KMHSlot" + x))) +
-                   ", door glass " + go.GetComponentsInChildren<Collider>(true).Count(c => c.transform.parent && c.transform.parent.name == "Car11DoorGlass" && c.enabled && c.gameObject.activeInHierarchy) +
+                   ", door glass " + go.GetComponentsInChildren<Collider>(true).Count(c => c.enabled && c.gameObject.activeInHierarchy && (c.transform.parent && c.transform.parent.name == "Car11DoorGlass"
+                       || c.name == Panels.Marker && c.gameObject.layer == LayerMask.NameToLayer("Glass") && c.GetComponentInParent<attachablescript>() && c.GetComponentInParent<attachablescript>().name.Contains("Door"))) +
                    ", door mirrors " + go.GetComponentsInChildren<SkinnedMeshRenderer>(true).Count(s => s.name.EndsWith("door mirror") && s.gameObject.activeInHierarchy) +
                    ", mirror glass " + go.GetComponentsInChildren<mirrorscript>(true).Count() +
                    ", fuel cap " + (car.Find("CarStuff/FuelCap") ? "yes" : "no") + ", engine slot y " + car.Find("Slots/EngineSlot").localPosition.y.ToString("F3", Ic);

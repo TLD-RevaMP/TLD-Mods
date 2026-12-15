@@ -7,8 +7,9 @@ namespace LamborghiniFixes
     // kept Car10's colliders and storage boxes: the body's colliders missed most of the nose and stood out where the two
     // shapes differ, the windscreen's collider was Car10's (half as wide, with Car10's frame and sun visors standing up
     // through the glass), the rear windows and the centre tunnel had none, the storage boxes caught items on the roof
-    // and the rear deck but not on the dashboard, and the frunk had no floor. The numbers (Data) were measured in game
-    // against the car's own meshes. Applied to the copies of the shell and Full car, and to the doors (DoorGlass).
+    // and the rear deck but not on the dashboard, and the frunk had no floor. The body's collision is made from the
+    // car's own meshes (Panels); the boxes measured in game against them (Data) are the fallback when the meshes
+    // can't be read. Applied to the copies of the shell and Full car, and to the doors (Panels.Part / DoorGlass).
     internal static class Body
     {
         internal const string Marker = "Car11Colliders";
@@ -18,12 +19,40 @@ namespace LamborghiniFixes
             var colliders = car.Find("Colliders");
             if (!colliders) { Plugin.Log.LogWarning(car.name + ": no Colliders object, collision left as it is"); return; }
             if (colliders.Find(Marker)) return;
-            var notes = new List<string>
+            List<string> notes;
+            if (Panels.Body(car, out var st))
             {
-                TrimTail(colliders, car), Shell(colliders, car), Windscreen(colliders, car), RearGlassAndTunnel(colliders, car),
-                Frunk(colliders, car), MoveMounts(car), FootRests(car), RearHandbrake(car),
-            };
+                // the body's own shape: the game's colliders (Car10's) off, the seats' kept
+                var holder = new GameObject(Marker).transform;
+                holder.SetParent(colliders, false);
+                holder.gameObject.layer = colliders.gameObject.layer;
+                Boxes(holder, ToColliders(colliders, car), new[] { Data.FloorBehindSeats }, null);
+                notes = new List<string> { st.ToString(), GameCollidersOff(colliders), Frunk(colliders, car, true), MoveMounts(car), FootRests(car), RearHandbrake(car) };
+            }
+            else
+            {
+                Plugin.Log.LogWarning(car.name + ": the body's meshes could not be read (" + st.FirstFail + "): measured boxes instead");
+                notes = new List<string>
+                {
+                    TrimTail(colliders, car), Shell(colliders, car), Windscreen(colliders, car), RearGlassAndTunnel(colliders, car),
+                    Frunk(colliders, car, false), MoveMounts(car), FootRests(car), RearHandbrake(car),
+                };
+            }
             Plugin.Log.LogInfo(car.name + ": " + string.Join("; ", notes));
+        }
+
+        // Every body collider the game gave the car (Car10's) goes off; the seats' stay (the player sits by aiming at
+        // them).
+        private static string GameCollidersOff(Transform colliders)
+        {
+            int off = 0, kept = 0;
+            foreach (var c in colliders.GetComponentsInChildren<Collider>(true))
+            {
+                if (c.isTrigger || !c.enabled) continue;
+                if (c.GetComponentInParent<seatscript>(true)) { kept++; continue; }
+                c.enabled = false; off++;
+            }
+            return $"{off} game body colliders off, {kept} seat colliders kept";
         }
 
         // A matrix from the car's own space to the Colliders object's (the same in both prefabs, kept general anyway).
@@ -196,7 +225,7 @@ namespace LamborghiniFixes
         // them, which stayed behind when the lid opened). The trunk storage box holds items only while a front lid is
         // fitted and shut: the game's own rule for a storage box under a part (mountStuff: the slot's part, its control
         // under 0.1).
-        private static string Frunk(Transform colliders, Transform car)
+        private static string Frunk(Transform colliders, Transform car, bool panelled)
         {
             var holder = colliders.Find(Marker);
             var like = Like(colliders);
@@ -211,7 +240,7 @@ namespace LamborghiniFixes
             var walls = new GameObject("Frunk").transform;
             walls.SetParent(holder, false);
             walls.gameObject.layer = holder.gameObject.layer;
-            Boxes(walls, ToColliders(colliders, car), Data.FrunkBoxes, like);
+            if (!panelled) Boxes(walls, ToColliders(colliders, car), Data.FrunkBoxes, like);   // with panels the frunk is lined by the body's own
             var ms = car.Find("TrunkMount") ? car.Find("TrunkMount").GetComponent<mountStuff>() : null;
             var lidSlot = car.Find("Slots/HoodSlot/HoodSlotCollider");
             var ps = lidSlot ? lidSlot.GetComponent<partslotscript>() : null;
@@ -224,7 +253,7 @@ namespace LamborghiniFixes
                 ms.stillUseSlotAndUsable = true;
                 store = "frunk storage while the front lid is fitted and shut";
             }
-            return $"frunk: {Data.FrunkBoxes.Length} floor and wall colliders, {off} game colliders inside off, {store}";
+            return $"frunk: " + (panelled ? "lined by the body's panels" : Data.FrunkBoxes.Length + " floor and wall colliders") + $", {off} game colliders inside off, {store}";
         }
 
         // ---- storage ---------------------------------------------------------------------------------------------
@@ -295,10 +324,10 @@ namespace LamborghiniFixes
         // switched off), and six strips lie on Car11's own sloped glass. They are the door's own colliders (in its
         // pickupable's list), so they go with the door, are carried with it, and stop a player's reach like any car's
         // glass. innerToCar: the inner door object's pose in the car with the door shut.
-        internal static string DoorGlass(Transform door, Transform inner, bool left, Matrix4x4 innerToCar)
+        // Car10's window frame bar and window glass shrink to a millimetre inside the door's body (the game switches a
+        // door's colliders on and off with it, so they are not switched off).
+        internal static int Car10WindowOff(Transform inner)
         {
-            const string glassMarker = "Car11DoorGlass";
-            if (inner.Find(glassMarker)) return "already done";
             var body = inner.Find("Collider") ? inner.Find("Collider").GetComponent<BoxCollider>() : null;
             int shrunk = 0;
             foreach (var path in new[] { "Collider/Collider (1)", "Collider/Window/ColliderGlass" })
@@ -310,6 +339,15 @@ namespace LamborghiniFixes
                 bc.center = body ? t.InverseTransformPoint(body.transform.TransformPoint(body.center)) : Vector3.zero;
                 shrunk++;
             }
+            return shrunk;
+        }
+
+        internal static string DoorGlass(Transform door, Transform inner, bool left, Matrix4x4 innerToCar)
+        {
+            const string glassMarker = "Car11DoorGlass";
+            if (inner.Find(glassMarker)) return "already done";
+            var body = inner.Find("Collider") ? inner.Find("Collider").GetComponent<BoxCollider>() : null;
+            int shrunk = Car10WindowOff(inner);
             var p = door.GetComponent<pickupable>();
             int glass = LayerMask.NameToLayer("Glass");
             var holder = new GameObject(glassMarker).transform;

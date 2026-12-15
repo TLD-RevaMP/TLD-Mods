@@ -420,6 +420,10 @@ namespace LamborghiniFixes
         // The frunk's storage box (the trunk mount): tilted like the lid, 2 cm under it, from the floor up; it holds
         // items only while the front lid is fitted and shut, like other cars' trunks. Centre in the car's space, size in
         // the lid's frame.
+        // The model has no floor between the seat backs and the cabin's back wall (z -0.21 to 0): a can put there fell
+        // through to the road. A floor at the carpet's height (y -0.415), under the seats' backs.
+        internal static readonly Box FloorBehindSeats = new Box(0f, -0.43f, -0.095f, 1.44f, 0.03f, 0.23f);
+
         internal static readonly Box FrunkZone = new Box(0.000f, -0.192f, 1.964f, 0.700f, 0.210f, 0.600f);
 
         // Storage (the game's physics lock: a loose item inside a box is held by the car). Every space a player can put

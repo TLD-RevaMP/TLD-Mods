@@ -31,8 +31,9 @@ namespace LamborghiniFixes
             // the radiator centred on its slot
             foreach (var c in new[] { coolant }.Concat(full.GetComponentsInChildren<coolantTankscript>(true).Select(x => x.gameObject))) Radiator(c.transform);
             // the doors: their own window glass stops a player's reach like any car's glass; their mirrors on them
-            foreach (var d in new[] { flDoor, frDoor }) Door(d.transform, full.transform);
+            // (the doors on the Full car first: a loose door gets the collision its twin on the car got)
             foreach (var a in full.GetComponentsInChildren<attachablescript>(true).Where(a => a.name == "Car11FLDoor" || a.name == "Car11FRDoor").ToArray()) Door(a.transform, full.transform);
+            foreach (var d in new[] { flDoor, frDoor }) Door(d.transform, full.transform);
 
             foreach (var car in new[] { shell, full })
             {
@@ -97,6 +98,20 @@ namespace LamborghiniFixes
         }
 
         internal static Renderer R(Transform root, string path) => Need(root, path).GetComponent<Renderer>();
+
+        internal static string PathIn(Transform root, Transform t)
+        {
+            string rel = t.name;
+            for (var p = t.parent; p != null && p != root; p = p.parent) rel = p.name + "/" + rel;
+            return rel;
+        }
+
+        // a part's open/close control: the object the player aims at to open it
+        internal static Transform Control(Transform part)
+        {
+            var u = part.GetComponentsInChildren<usablescript>(true).FirstOrDefault(x => x.rotateAble && x.GetComponent<Collider>());
+            return u ? u.transform : null;
+        }
 
         // a static copy of one of the car's meshes, at the same place, under another object
         internal static Transform MeshCopy(Renderer src, Transform parent, string name = null)
@@ -264,7 +279,14 @@ namespace LamborghiniFixes
             var slot = Need(car, left ? "Slots/FLDoorSlot" : "Slots/FRDoorSlot");
             var fullDoor = slot.GetComponentsInChildren<attachablescript>(true).FirstOrDefault();
             var fullHinge = fullDoor ? fullDoor.transform.Find(left ? "FLDoor" : "FRDoor") : null;
-            if (fullHinge) Plugin.Log.LogInfo(item.name + " glass: " + Body.DoorGlass(item, hinge, left, car.worldToLocalMatrix * fullHinge.localToWorldMatrix));
+            var control = Control(item);
+            bool onCar = item.IsChildOf(car);
+            var twin = fullDoor ? Control(fullDoor.transform) : null;
+            if (control && onCar && Panels.Part(item, control, car, out var st))
+                Plugin.Log.LogInfo(item.name + " on the car: " + st + ", " + Body.Car10WindowOff(hinge) + " Car10 window colliders shrunk");
+            else if (control && !onCar && twin && Panels.CopyPart(twin, control, item.GetComponent<pickupable>()) is int copied && copied > 0)
+                Plugin.Log.LogInfo(item.name + ": " + copied + " panel colliders as on the car, " + Body.Car10WindowOff(hinge) + " Car10 window colliders shrunk");
+            else if (fullHinge) Plugin.Log.LogInfo(item.name + " glass: " + Body.DoorGlass(item, hinge, left, car.worldToLocalMatrix * fullHinge.localToWorldMatrix));
             else Plugin.Log.LogWarning(item.name + ": no door on the Full car, its glass left as it is");
             DoorMirror(item, hinge, car, left);
         }
@@ -315,6 +337,12 @@ namespace LamborghiniFixes
             var bc = col.GetComponent<BoxCollider>(); bc.center = Vector3.zero; bc.size = new Vector3(lb.size.x, 0.03f, (front - back).magnitude);
             foreach (var extra in col.GetComponentsInChildren<BoxCollider>(true).Where(x => x != bc))
             { extra.transform.localPosition = Vector3.zero; extra.transform.localRotation = Quaternion.identity; extra.center = Vector3.zero; extra.size = new Vector3(lb.size.x * 0.9f, 0.02f, (front - back).magnitude * 0.9f); }
+            // its collision: the lid's own shape (Panels) under its control, the grab boxes shrunk to a millimetre
+            if (Panels.Part(item.transform, col, car, out var st))
+            {
+                foreach (var b in col.GetComponentsInChildren<BoxCollider>(true)) { b.center = Vector3.zero; b.size = Vector3.one * 0.001f; }
+                Plugin.Log.LogInfo("front lid: " + st);
+            }
             // body: the lid's own mesh off; the car's paint reaches the new lid
             BodyLidOff(car);
             var root = car.GetComponent<partconditionscript>();

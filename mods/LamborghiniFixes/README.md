@@ -25,8 +25,11 @@ front lid and gauges as loot.
   invisible rail a hand's width outside the glass. The door glass now has its own collision, lying on the glass, and
   the rail is gone. The windscreen, rear window and rear side windows are solid where they are drawn.
 - **Body**: the collision was another car's: things fell through the windscreen and the nose, and bumped into
-  invisible walls beside and behind the car. It now follows this car's own body, with or without its rear wing and
-  for both of its body shapes. The centre tunnel is solid.
+  invisible walls beside and behind the car. It is now made from the car's own drawn shape when the game starts:
+  the body, glass, doors and front lid get collision that lies on what you see (about 80 % of the surface within
+  3 cm, measured from all sides; the game's own Car10: 76 %), for both body shapes, with or without the rear wing, and on the pop-up headlights. The
+  engine lid's slatted middle stays open so the engine can still be reached. Nothing of the game's is shipped: the
+  shape is read from the game while it runs.
 - **Storage**: items put anywhere in the cabin stay where they are while driving: the seats, footwells, behind the
   seats, on the dashboard and on the console. Nothing outside the car (the roof, the windscreen, the rear deck) is
   caught any more.
