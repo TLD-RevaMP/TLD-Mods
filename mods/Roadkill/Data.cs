@@ -8,6 +8,7 @@ namespace Roadkill
     /// a part moves to another car, and given back when the item is built (Received). A change is written once a frame at
     /// most (MarkDirty → Tick), only where the item is run (SetObjectData refuses another player's copy).
     ///
+    /// The first byte says what it is: 1 a car's or part's splats (below), 2 a body's blood (Bodies).
     /// Format 1: version byte, count byte, then per splat 18 bytes: position (3 floats, item space), direction (3 sbytes,
     /// ×127), size (cm), roll, variant.
     internal static class Data
@@ -26,7 +27,7 @@ namespace Roadkill
             foreach (var item in items)
             {
                 if (item == null) continue;
-                var bytes = Encode(Splats.SpecsOf(item));
+                var bytes = Bodies.IsBody(item) ? Bodies.Encode(item) : Encode(Splats.SpecsOf(item));
                 if (Revamp.SetData(item, bytes)) Written++;
             }
         }
@@ -73,11 +74,13 @@ namespace Roadkill
 
         private static bool IsFinite(Vector3 v) => !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) || float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z));
 
-        /// The item's data arrived (a world loading, or changed while it is here): its splats are made again from it,
-        /// unless they already are what it says.
-        internal static void Received(GameObject item, byte[] data)
+        /// The item's data arrived (a world loading, or changed while it is here): its splats (or its body's blood) are
+        /// made again from it, unless they already are what it says.
+        internal static void Received(GameObject item, byte[] data, bool building)
         {
             if (item == null) return;
+            if (data != null && data.Length > 0 && data[0] == Bodies.Format) { Bodies.Received(item, data); return; }
+            if (data == null && Bodies.IsBody(item)) { Bodies.Clear(item); return; }
             var specs = Decode(data);
             var now = Encode(Splats.SpecsOf(item));
             var want = Encode(specs);

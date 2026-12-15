@@ -8,7 +8,8 @@ namespace Roadkill
     /// TLD Revamp, as Roadkill uses it. The installed RevaMP may be older than the API this was built against: its
     /// version is read first, and every call of a newer member sits in a method of its own (a missing member throws when
     /// that method is compiled, which the caller catches).
-    ///  - API 7 (object data): each part's splats are kept with the world (and, in a later version, sent to every player).
+    ///  - API 7 (object data): each part's splats and each body's blood are kept with the world and sent to every player;
+    ///    the mod's events (Net) go with it.
     ///  - API 5 (SimulatedHere): only the machine that runs the car decides a roadkill.
     internal static class Revamp
     {
@@ -37,12 +38,15 @@ namespace Roadkill
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void HookObjectData() => MpApi.OnObjectData(Mod, (go, data, building) =>
         {
-            try { Data.Received(go, data); }
+            try { Data.Received(go, data, building); }
             catch (Exception e) { Plugin.Log.LogError("splats on " + (go != null ? go.name : "?") + ": " + e); }
         });
 
         internal static bool InSession { get { try { return Found && InSessionNow(); } catch { return false; } } }
         [MethodImpl(MethodImplOptions.NoInlining)] private static bool InSessionNow() => MpApi.InSession;
+
+        internal static bool IsHost { get { try { return Found && IsHostNow(); } catch { return false; } } }
+        [MethodImpl(MethodImplOptions.NoInlining)] private static bool IsHostNow() => MpApi.IsHost;
 
         /// Saved (API 7); false: not allowed here (another player's copy) or no API 7.
         internal static bool SetData(GameObject go, byte[] data)

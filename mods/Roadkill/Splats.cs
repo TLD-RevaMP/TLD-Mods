@@ -25,13 +25,14 @@ namespace Roadkill
 
         internal const float Standoff = 0.18f, Depth = 0.4f;
         private static Material _mat;
+        internal static int Ignore => _ignore;
         private static int _ignore = -1;
         private static bool _matMissingLogged;
         internal static readonly Dictionary<GameObject, List<Splat>> ByItem = new Dictionary<GameObject, List<Splat>>();
         internal static long Made, Washed, Dropped;
 
         /// The game's crash-blood material, taken from any car's cockpit projector (they all share it).
-        private static Material Mat
+        internal static Material Mat
         {
             get
             {
@@ -44,14 +45,15 @@ namespace Roadkill
         }
 
         /// Splats for one hit: a main one where they touched, and more around it the harder it was. Returns how many.
-        internal static int OnHit(Hits.Touch t, float strength, float size, bool reduced)
+        internal static int OnHit(Hits.Touch t, float strength, float size, bool reduced, bool human)
         {
             if (Mat == null) return 0;
             var car = t.Car; var root = car.transform.root;
-            float scale = Mathf.Lerp(0.7f, 1.2f, size);
+            float scale = human ? 1.45f : Mathf.Lerp(0.7f, 1.2f, size);   // a person: wider, and one more
             float main = Mathf.Lerp(0.16f, 0.3f, strength) * scale;
             int made = Place(root, t.Point, t.Into, main) ? 1 : 0;
             int extra = strength < 0.25f ? 0 : strength < 0.6f ? 1 + Random.Range(0, 2) : 2 + Random.Range(0, 2);
+            if (human) extra++;
             if (reduced) extra /= 2;
             var up = root.up;
             var side = Vector3.Cross(up, t.Into); side = side.sqrMagnitude > 1e-4f ? side.normalized : root.right;
@@ -146,6 +148,21 @@ namespace Roadkill
             return splat;
         }
 
+        /// The owner: a player washed this splat off their copy of our car.
+        internal static bool WashedElsewhere(GameObject item, Vector3 pos)
+        {
+            if (!ByItem.TryGetValue(item, out var list)) return false;
+            Splat best = null; float bestD = 0.03f * 0.03f;
+            foreach (var s in list) if (s != null && !s.Cleaned && (s.Spec.Pos - pos).sqrMagnitude <= bestD) { best = s; bestD = (s.Spec.Pos - pos).sqrMagnitude; }
+            if (best == null) return false;
+            best.Cleaned = true; Washed++; list.Remove(best);
+            best.Item = null; Object.Destroy(best.gameObject);
+            Data.MarkDirty(item);
+            return true;
+        }
+
+        internal static int Count { get { int n = 0; foreach (var kv in ByItem) foreach (var s in kv.Value) if (s != null) n++; return n; } }
+
         /// Every splat on `item` away (before rebuilding it from saved data).
         internal static void Clear(GameObject item)
         {
@@ -171,7 +188,13 @@ namespace Roadkill
                 var s = __instance != null ? __instance.GetComponent<Splat>() : null;
                 if (s == null || s.Cleaned) return;
                 s.Cleaned = true; Washed++;
-                if (s.Item != null) { if (ByItem.TryGetValue(s.Item, out var list)) list.Remove(s); Data.MarkDirty(s.Item); }
+                if (s.Item != null)
+                {
+                    if (ByItem.TryGetValue(s.Item, out var list)) list.Remove(s);
+                    // another player's car: only its owner can write it, so it hears of the wash (or the next change would
+                    // bring the splat back here)
+                    if (Revamp.Simulated(s.Item)) Data.MarkDirty(s.Item); else Net.SendWash(s.Item, s.Spec);
+                }
                 if (Plugin.Verbose.Value) Plugin.Log.LogInfo("roadkill: a splat was washed off " + (s.Item != null ? s.Item.name : "?"));
             }
         }
