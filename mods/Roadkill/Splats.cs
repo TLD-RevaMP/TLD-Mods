@@ -72,6 +72,14 @@ namespace Roadkill
         /// Finds the car's surface near `point` along `into`, and puts a splat on the item that surface belongs to.
         private static bool Place(Transform carRoot, Vector3 point, Vector3 into, float size)
         {
+            // a low creature under a tall car's bumper touches the tyre (kept clean) or nothing: then the bumper or
+            // grille just above it gets the blood
+            var up = carRoot.up;
+            return PlaceAt(carRoot, point, into, size) || PlaceAt(carRoot, point + up * 0.25f, into, size) || PlaceAt(carRoot, point + up * 0.5f, into, size);
+        }
+
+        private static bool PlaceAt(Transform carRoot, Vector3 point, Vector3 into, float size)
+        {
             var from = point - into * 0.6f;
             RaycastHit best = default; bool found = false;
             foreach (var h in Physics.RaycastAll(from, into, 1.4f, ~0, QueryTriggerInteraction.Ignore))
@@ -82,7 +90,7 @@ namespace Roadkill
                 if (!found || h.distance < best.distance) { best = h; found = true; }
             }
             if (!found) { Dropped++; if (Plugin.Verbose.Value) Plugin.Log.LogInfo("roadkill: a splat found no car surface"); return false; }
-            if (best.collider.GetComponentInParent<gumiscript>() != null) { Dropped++; return false; }   // tyres stay clean
+            if (best.collider.GetComponentInParent<gumiscript>() != null || best.collider.GetComponentInParent<wheelscript>() != null) { Dropped++; return false; }   // tyres stay clean
             var save = best.collider.GetComponentInParent<tosaveitemscript>();
             var item = save != null && save.transform.IsChildOf(carRoot) ? save.gameObject : carRoot.gameObject;
             // aim at the surface: mostly along its normal, a little along the hit
