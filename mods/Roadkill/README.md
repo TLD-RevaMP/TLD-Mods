@@ -33,7 +33,7 @@ fast is right at them when the game kills them. Shots and falls leave no blood.
 | `Gore.Enabled` | true | Off: no blood from roadkill (blood already there stays until washed) |
 | `Gore.MinKmh` | 25 | The slowest hit that counts |
 | `Gore.MaxSplatsPerPart` | 24 | Splats kept on one body or part; the oldest goes first |
-| `Gore.SplatDarkness` | 2 | How many times the game's blood projector is drawn per splat (1 is pale in daylight) |
+| `Gore.SplatDarkness` | 2 | How dark blood is: the game's blood laid this many times over (1 is pale in daylight); drawn once either way |
 | `Gore.BodyBlood` | true | Blood on the body of what was run over |
 | `Gore.BodyTint` | 0.5 | How far a run-over body darkens toward blood red (0: blood marks only) |
 | `Gore.RoadStains` | true | Stains on the road; off hides them (they stay saved) |

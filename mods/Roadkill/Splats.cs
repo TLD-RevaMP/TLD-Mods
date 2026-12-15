@@ -126,12 +126,14 @@ namespace Roadkill
             wash.objects = new GameObject[0];
 
             int layers = Mathf.Clamp(Plugin.Layers.Value, 1, 3);   // Multiply twice is darker: outdoors one is pale
+            var baked = Shade.For(layers, 0.8f, (Standoff - 0.02f) / (Standoff + Depth - 0.02f));   // all of them in one draw
+            if (baked != null) layers = 1;
             for (int i = 0; i < layers; i++)
             {
                 var pgo = new GameObject("Projector") { layer = 0 };
                 pgo.transform.SetParent(go.transform, false);
                 var p = pgo.AddComponent<Projector>();
-                p.material = Mat;
+                p.material = baked ?? Mat;
                 p.orthographic = true;
                 p.orthographicSize = spec.Size * (i == 0 ? 1f : 0.8f);
                 p.aspectRatio = 1f;

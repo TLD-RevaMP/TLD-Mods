@@ -117,11 +117,13 @@ namespace Roadkill
                 var dirW = limb.TransformDirection(m.Dir);
                 go.transform.rotation = Quaternion.LookRotation(dirW, Mathf.Abs(Vector3.Dot(dirW, Vector3.up)) > 0.9f ? Vector3.forward : Vector3.up) *
                                         Quaternion.Euler(0f, 0f, m.Roll * (360f / 256f));
-                for (int i = 0; i < layers; i++)
+                var baked = Shade.For(layers, 0.8f, (Standoff - 0.02f) / (Standoff + Depth - 0.02f));
+                int draws = baked != null ? 1 : layers;
+                for (int i = 0; i < draws; i++)
                 {
                     var p = new GameObject("Projector").AddComponent<Projector>();
                     p.transform.SetParent(go.transform, false);
-                    p.material = Splats.Mat;
+                    p.material = baked ?? Splats.Mat;
                     p.orthographic = true;
                     p.orthographicSize = m.Size * (i == 0 ? 1f : 0.8f);
                     p.aspectRatio = 1f;

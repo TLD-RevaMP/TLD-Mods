@@ -45,7 +45,7 @@ namespace Roadkill
             MaxSplats = Config.Bind("Gore", "MaxSplatsPerPart", 24, new ConfigDescription(
                 "Splats kept on one car body or part; the oldest goes first.", new AcceptableValueRange<int>(1, 64)));
             Layers = Config.Bind("Gore", "SplatDarkness", 2, new ConfigDescription(
-                "How dark a splat is: the game's blood projector drawn this many times over (it is pale in daylight once).", new AcceptableValueRange<int>(1, 3)));
+                "How dark blood is: the game's blood laid this many times over (once is pale in daylight). Drawn in one go either way.", new AcceptableValueRange<int>(1, 3)));
             BodyBlood = Config.Bind("Gore", "BodyBlood", true, "Blood on the body of what was run over (rabbits, mansion workers, a player's corpse).");
             BodyTint = Config.Bind("Gore", "BodyTint", 0.5f, new ConfigDescription(
                 "How far a run-over body darkens toward blood red (0: only the blood marks; not on a player's corpse).", new AcceptableValueRange<float>(0f, 1f)));

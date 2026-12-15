@@ -12,6 +12,6 @@ namespace Roadkill
             ",\"stainFilesRead\":" + Stains.FilesRead + ",\"stainFilesWritten\":" + Stains.FilesWritten +
             ",\"dataWritten\":" + Data.Written + ",\"dataRead\":" + Data.Read +
             ",\"sent\":" + Net.Sent + ",\"received\":" + Net.Received + ",\"netDropped\":" + Net.Dropped +
-            ",\"session\":" + (Revamp.InSession ? "true" : "false") + ",\"host\":" + (Revamp.IsHost ? "true" : "false") + "}";
+            ",\"bakes\":" + Shade.Bakes + ",\"session\":" + (Revamp.InSession ? "true" : "false") + ",\"host\":" + (Revamp.IsHost ? "true" : "false") + "}";
     }
 }

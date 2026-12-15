@@ -206,11 +206,13 @@ namespace Roadkill
             }
             float size = s.Size / 100f, strength = s.Strength / 255f;
             int layers = Mathf.Clamp(Plugin.Layers.Value + 1 + (strength > 0.6f ? 1 : 0), 2, 4);   // asphalt is dark: one more than on a car
+            var baked = Shade.For(layers, 0.75f, (1f - 0.5f) / (1.6f - 0.5f));   // all of them in one draw
+            if (baked != null) layers = 1;
             for (int i = 0; i < layers; i++)
             {
                 var p = new GameObject("Projector").AddComponent<Projector>();
                 p.transform.SetParent(go.transform, false);
-                p.material = Splats.Mat;
+                p.material = baked ?? Splats.Mat;
                 p.orthographic = true;
                 p.orthographicSize = size * (i == 0 ? 1f : 0.75f);
                 p.aspectRatio = s.Kind == Smear ? 0.45f : 0.75f;   // long along the heading (the projector's up)
