@@ -127,11 +127,15 @@ namespace Roadkill
             float carSpeed = SpeedOf(t.Car);
             t.Speed = Mathf.Max(t.Speed, carSpeed * 0.8f);
             if (t.Speed * 3.6f < Plugin.MinKmh.Value) { TooSlow++; return; }
-            // In a session only the machine that runs the car decides (RevaMP gives it the creature before the touch).
-            if (!Revamp.Simulated(t.Car.transform.root.gameObject)) return;
+            // In a session one machine decides. A rabbit: the one that runs the car (RevaMP gives it the rabbit before the
+            // touch, and its death reaches the others as a copy's). A worker stays with the machine that runs it, which
+            // sees the hit first-hand (another machine's car is a copy there, and Effects sends the splats to its owner);
+            // the car's machine only gets the worker's death later, as a copy's.
+            var save = at.GetComponentInParent<tosaveitemscript>();
+            var decides = kind == Kind.Worker ? (save != null ? save.gameObject : at.gameObject) : t.Car.transform.root.gameObject;
+            if (!Revamp.Simulated(decides)) return;
             Roadkills++;
             if (kind == Kind.Worker) Workers++;
-            var save = at.GetComponentInParent<tosaveitemscript>();
             Effects.Roadkill(new Kill { T = t, Kind = kind, Size = size, Body = save != null ? save.gameObject : null });
         }
 

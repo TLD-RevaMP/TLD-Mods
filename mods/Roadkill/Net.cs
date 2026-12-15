@@ -16,6 +16,7 @@ namespace Roadkill
     internal static class Net
     {
         internal static long Sent, Received, Dropped;
+        internal static bool GotList;   // a part of the host's stain list came (no second ask)
         private static bool _on;
         private static readonly Queue<List<Stains.Stain>> Outbox = new Queue<List<Stains.Stain>>();
         private static float _sendAt;
@@ -120,6 +121,7 @@ namespace Roadkill
         {
             var r = e.Data;
             bool fresh = r.Bool(); int n = r.Byte();
+            if (!fresh) GotList = true;
             for (int i = 0; i < n; i++)
             {
                 var s = new Stains.Stain { Id = r.UInt(), At = new Vector3d(r.Double(), r.Double(), r.Double()), Yaw = r.Byte(), Size = r.Byte(), Kind = r.Byte(), Strength = r.Byte() };
@@ -139,6 +141,7 @@ namespace Roadkill
         private static void OnStainsRequest()
         {
             if (!Revamp.IsHost) return;
+            Outbox.Clear();   // a list on its way goes again whole (to everyone: the others drop what they have)
             var all = Stains.All;
             for (int i = 0; i < all.Count; i += PerEvent) Outbox.Enqueue(all.GetRange(i, Math.Min(PerEvent, all.Count - i)));
         }

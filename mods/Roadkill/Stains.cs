@@ -243,7 +243,7 @@ namespace Roadkill
             if (id == _world) return;
             _world = id;
             HideAll(); All.Clear(); Ids.Clear(); Watching.Clear();
-            _asked = false; _askAgainAt = -1f;
+            _asked = false; _askAgainAt = -1f; Net.GotList = false;
             if (id == 0 || !OwnsWorld || _readSave == null) return;
             Read(_readSave + ".roadkill");
         }
@@ -254,7 +254,7 @@ namespace Roadkill
         {
             if (!Revamp.InSession || Revamp.IsHost || mainscript.s == null || mainscript.s.player == null) return;
             if (!_asked) { _asked = true; _askAgainAt = Time.time + 20f; Net.AskStains(); }
-            else if (_askAgainAt > 0f && Time.time > _askAgainAt) { _askAgainAt = -1f; Net.AskStains(); }
+            else if (_askAgainAt > 0f && Time.time > _askAgainAt) { _askAgainAt = -1f; if (!Net.GotList) Net.AskStains(); }   // the first ask was lost (or the host has none)
         }
 
         private static void Read(string path)
