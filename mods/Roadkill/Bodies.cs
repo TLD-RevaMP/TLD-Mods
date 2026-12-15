@@ -6,8 +6,10 @@ namespace Roadkill
 {
     /// Blood on the body of what was run over: a rabbit, a mansion worker, or a player's corpse (the one RevaMP keeps after
     /// the respawn). The game's blood projector on the limb nearest the hit, aimed at the side the car hit, drawn only
-    /// on the body's own layers (not on the road under it); a second one on the body's main limb after a hard hit; and the
-    /// body darkened toward blood red (a colour tint on its renderers, never their materials).
+    /// on the body's layers; the trunk from that side and the other; and the body darkened toward blood red (a colour
+    /// tint on its renderers, never their materials). Where the ground shares the body's layer the marks reach it too:
+    /// the body lies in a pool of blood. A player's corpse (the game's player shader takes no projector) shows the tint
+    /// and the pool.
     ///
     /// Saved as the body's object data (the body is an item the game saves), so a save, a reload and a player who joins
     /// later see it; the machine that runs the body writes it.
@@ -21,7 +23,7 @@ namespace Roadkill
 
         internal struct Mark { public byte Limb; public Vector3 Pos; public Vector3 Dir; public float Size; public byte Roll; }
 
-        internal sealed class State { public float Tint; public readonly List<Mark> Marks = new List<Mark>(); public readonly List<GameObject> Made = new List<GameObject>(); }
+        internal sealed class State { public float Tint; public bool Dressed; public readonly List<Mark> Marks = new List<Mark>(); public readonly List<GameObject> Made = new List<GameObject>(); }
 
         internal static readonly Dictionary<GameObject, State> ByBody = new Dictionary<GameObject, State>();
         internal static long Bled, Restored;
@@ -97,6 +99,8 @@ namespace Roadkill
         {
             Clear(body);
             ByBody[body] = st;
+            st.Dressed = body.GetComponentInChildren<playermodeloutfitscript>(true) != null;
+            if (st.Dressed) st.Tint = Mathf.Min(st.Tint, 0.45f);   // the whole outfit takes it: not as far
             var limbs = Limbs(body);
             // only the body's own layers: the road and the car under it stay clean
             int mask = 0;
@@ -134,8 +138,6 @@ namespace Roadkill
         private static void Tint(GameObject body, float amount)
         {
             if (amount <= 0.001f) return;
-            // a player's corpse wears the player's outfit, whose colours RevaMP puts on it: marks only, no tint
-            if (body.GetComponentInChildren<playermodeloutfitscript>(true) != null) return;
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
             var mul = Color.Lerp(Color.white, Blood, Mathf.Clamp01(amount));
             foreach (var r in body.GetComponentsInChildren<Renderer>(true))
@@ -164,13 +166,19 @@ namespace Roadkill
 
         private static float _pruneAt;
         private static readonly List<GameObject> _gone = new List<GameObject>();
-        /// Bodies unloaded or destroyed: forgotten (their data stays with the item and comes back with it).
+        /// Bodies unloaded or destroyed: forgotten (their data stays with the item and comes back with it). A player's
+        /// corpse is tinted again every 2 s: the game's player shader takes no projector, so the tint is its blood, and
+        /// RevaMP may dress it after we did (a world loading) - the tint goes over whatever colours it wears now.
         internal static void Tick()
         {
             if (Time.time < _pruneAt) return;
-            _pruneAt = Time.time + 10f;
+            _pruneAt = Time.time + 2f;
             _gone.Clear();
-            foreach (var k in ByBody.Keys) if (k == null) _gone.Add(k);
+            foreach (var kv in ByBody)
+            {
+                if (kv.Key == null) { _gone.Add(kv.Key); continue; }
+                if (kv.Value.Dressed) Tint(kv.Key, kv.Value.Tint);
+            }
             foreach (var k in _gone) ByBody.Remove(k);
         }
 
