@@ -16,7 +16,7 @@ namespace MountAnything
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "anonymoustld.mountanything";
-        public const string Version = "0.3.2";
+        public const string Version = "0.4.0";
 
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> Enabled;

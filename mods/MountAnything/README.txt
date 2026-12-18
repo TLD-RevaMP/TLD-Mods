@@ -1,4 +1,4 @@
-MountAnything 0.3.2 - The Long Drive BETA branch (V2024.11.26b_test), works alongside TLD RevaMP (tested with 0.69.3)
+MountAnything 0.4.0 - The Long Drive BETA branch (V2024.11.26b_test), works alongside TLD RevaMP (tested with 0.69.3)
 
 Mount (glue) any item you hold onto whatever you look at: a car's body, another item, a building, the ground.
 
@@ -32,7 +32,7 @@ Before 0.3 the item only got the game's glue when you pressed G, so the game's R
 0.3.1: carried food is used up again. Since 0.3.0 a bread, a poop or any food eaten bite by bite stayed in your hands after
 its last bite: every click made crumbs but added no food.
 
-0.3.2: gauges work in a car wherever they are in it: physlocked on the dash or in the glovebox, or mounted anywhere
+0.4.0: gauges work in a car wherever they are in it: physlocked on the dash or in the glovebox, or mounted anywhere
 on the car (see below), not only in its gauge slot.
 
 Placement keys (in the preview mode, while the green copy shows; standing, not in a car seat)
