@@ -54,8 +54,13 @@ namespace MountAnything
             if (Dirty.Count == 0) return;
             var now = Dirty.ToArray();
             Dirty.Clear();
+            // one gauge going wrong does not cost the others their turn: they are off Dirty already
             foreach (var w in now)
-                if (w != null) Resolve(w);
+            {
+                if (w == null) continue;
+                try { Resolve(w); }
+                catch (System.Exception ex) { Plugin.Log.LogWarning("gauge " + w.name + ": " + ex.Message); }
+            }
         }
 
         private static void Resolve(GaugeWatch e)

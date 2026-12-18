@@ -16,6 +16,9 @@ namespace MountAnything
     ///   (the game's Attach(hit)) and checked again, then carried away: its needles drop to their minimum and it leaves
     ///   the car's list. Then the car's speedometer slot gets a factor of 0.62 (as an mph slot would) and A is glued on
     ///   again: its needle must sit where that slot would put it; taken off, its dial must be as before.
+    ///   At the end: P physlocked in the car, B glued on it, A glued on a second car; the game autosaves.
+    ///  -madiag gaugeload: continues that save; P, B and A must be back where they were and run on their cars again,
+    ///   P's and B's needles reading the first car's speed and revs.
     internal static partial class Diag
     {
         private static tosaveitemscript _gA, _gB, _gC, _gR;
@@ -36,6 +39,12 @@ namespace MountAnything
         private static carscript _gCar, _gCar2;
         private static long _gGone;
         private static float _gPushUntil;
+        private static string _gName;   // A's database name
+        private static string _gWantCar;   // -magaugecar <car prefab>: the gauge run uses that car instead of the start car
+        private static GameObject _gWantCarGo;
+        private static Transform _gBPointParent;   // where B's glue point sat before the test moved it
+        private static tosaveitemscript _gP;   // physlocked in the first car for the save
+        private static string GaugeStateFile => System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "MountAnything-gauge-state.txt");
 
         private static string Needles(meterscript m) =>
             m == null ? "-" : string.Join(" ", m.mutatok.Select(n => n.tipus + "=" + n.value.ToString("F2", Ic)).ToArray());
@@ -75,7 +84,21 @@ namespace MountAnything
             {
                 case 0:
                 {
-                    _car = savedatascript.s.items.Values.Where(t => t != null && t.car != null && !t.name.Contains("Bike") && (t.transform.position - pl.transform.position).magnitude < 150f)
+                    if (_gWantCar != null && _gWantCarGo == null)
+                    {
+                        var want = itemdatabase.s.items.FirstOrDefault(x => x != null && x.name == _gWantCar && x.GetComponent<carscript>() != null);
+                        if (want == null) { Write("no car prefab " + _gWantCar); return -1f; }
+                        _gWantCarGo = mainscript.s.Spawn(want);
+                        var at = pl.transform.position + pl.transform.forward * 8f + Vector3.up * 1.5f;
+                        var wrb = _gWantCarGo.GetComponent<Rigidbody>();
+                        if (wrb != null) { wrb.velocity = Vector3.zero; wrb.position = at; }
+                        _gWantCarGo.transform.position = at;
+                        Write("spawned " + _gWantCar + " 8 m ahead for the gauge run");
+                        _step = 0;
+                        return 5f;
+                    }
+                    _car = _gWantCarGo != null ? _gWantCarGo.GetComponent<tosaveitemscript>() :
+                           savedatascript.s.items.Values.Where(t => t != null && t.car != null && !t.name.Contains("Bike") && (t.transform.position - pl.transform.position).magnitude < 150f)
                                 .OrderBy(t => (t.transform.position - pl.transform.position).sqrMagnitude).FirstOrDefault();
                     if (_car == null) { Write("no car"); return -1f; }
                     _gCar = _car.car;
@@ -97,6 +120,7 @@ namespace MountAnything
                     var a = gauges.FirstOrDefault(g => Has(g, "speed") && Has(g, "fuel")) ?? gauges.FirstOrDefault(g => Has(g, "speed"));
                     var other = gauges.FirstOrDefault(g => g != a && Has(g, "speed") && !g.name.StartsWith(_car.name.Substring(0, Math.Min(5, _car.name.Length))));
                     if (a == null) { Write("no gauge with a speed needle"); return -1f; }
+                    _gName = a.name;
                     _gA = Spawn(a.name);
                     _gB = Spawn(a.name);
                     _gC = other != null ? Spawn(other.name) : null;
@@ -264,13 +288,110 @@ namespace MountAnything
                 case 21:
                     Check(InCarList(_gCar2, _gA) && InCarList(_gCar, _gB), "setting on again: A runs on the second car and B, glued on while it was off, on the first");
                     // what B is glued on moves to the second car, B itself keeps its parent: Unity tells B too
+                    _gBPointParent = _gB.transform.parent.parent;
                     _gB.transform.parent.SetParent(_gCar2.transform, true);
                     Write("B's glue point moved under the second car");
                     return 0.1f;
                 case 22:
                     Check(InCarList(_gCar2, _gB) && !InCarList(_gCar, _gB), "something above B moved to the second car: B runs there 0.1 s later, not on the first (" +
                           (InCarList(_gCar2, _gB) ? "in" : "NOT in") + " the second's list, " + (InCarList(_gCar, _gB) ? "still in" : "out of") + " the first's)");
+                    // back where it was, for the save
+                    _gB.transform.parent.SetParent(_gBPointParent, true);
+                    return 0.1f;
+                case 23:
+                {
+                    Check(InCarList(_gCar, _gB) && !InCarList(_gCar2, _gB), "B's glue point back on the first car: B runs there again");
+                    // a fresh gauge physlocked in the first car, so the save holds a physlocked one and two glued ones
+                    _gP = Spawn(_gName);
+                    var ms = GaugeStore();
+                    if (_gP == null || ms == null) { Write("no gauge or mount space for the save"); return -1f; }
+                    _gP.transform.position = ms.col.transform.position + Vector3.up * 0.05f;
+                    ms.Store(_gP.P, false);
+                    return 1.5f;
+                }
+                case 24:
+                {
+                    Check(_gP.P.physlock != null && InCarList(_gCar, _gP), "P physlocked in the first car runs on it");
+                    var car1 = _gCar.GetComponent<tosaveitemscript>();
+                    var car2 = _gCar2.GetComponent<tosaveitemscript>();
+                    var lines = new[]
+                    {
+                        "car " + car1.idInSave,
+                        "gauge " + _gP.idInSave + " " + car1.idInSave + " physlocked P",
+                        "gauge " + _gB.idInSave + " " + car1.idInSave + " glued B",
+                        "gauge " + _gA.idInSave + " " + car2.idInSave + " glued A",
+                    };
+                    System.IO.File.WriteAllLines(GaugeStateFile, lines);
+                    Write("for the reload: " + string.Join("; ", lines));
+                    if (pl.pickedUp != null) pl.Drop();
+                    savedatascript.s.saveScreen.AutoSave();
+                    Write("autosaved");
+                    return 6f;
+                }
+                case 25:
                     return -1f;
+            }
+            return -1f;
+        }
+
+        /// -madiag gaugeload: continues the save the gauge run made; the gauges are back in their cars and run.
+        private static readonly List<string[]> _gSaved = new List<string[]>();
+        private static Vector3 _gLoadPos;
+        private static float GaugeLoadStep()
+        {
+            switch (_step++)
+            {
+                case 0:
+                {
+                    if (!System.IO.File.Exists(GaugeStateFile)) { Write("no " + GaugeStateFile); return -1f; }
+                    _gSaved.Clear();
+                    foreach (var l in System.IO.File.ReadAllLines(GaugeStateFile))
+                    {
+                        var f = l.Split(' ');
+                        if (f[0] == "car" && savedatascript.s.items.TryGetValue(uint.Parse(f[1]), out var c) && c != null) { _car = c; _gCar = c.car; }
+                        else if (f[0] == "gauge") _gSaved.Add(f);
+                    }
+                    if (_gCar == null) { Write("the first car did not load"); return -1f; }
+                    var crb = _gCar.GetComponent<Rigidbody>();
+                    Write("first car " + _car.name + " " + (_car.transform.position - Pl.transform.position).magnitude.ToString("F0", Ic) + " m away, body " +
+                          (crb == null ? "none" : "kinematic " + crb.isKinematic + ", sleeping " + crb.IsSleeping()) + ", physics lock " + settingsscript.s.S.IPhysicsLock + ", wheels locked " + _gCar.whlocked);
+                    // loaded parked with the handbrake on, the physics lock holds its wheels and its speed reads 0: let go, as a driver would
+                    _gCar.handbrake = 0f;
+                    _gCar.Lock(false);
+                    _gLoadPos = _gCar.transform.position;
+                    // a continued save starts behind the pause menu, and a paused single-player game runs no physics: its
+                    // Continue button, as a player would
+                    if (mainscript.s.pauseMenuOpen) { mainscript.s.menu.PressedContinue(); Write("pause menu closed (Continue)"); }
+                    foreach (var f in _gSaved)
+                    {
+                        savedatascript.s.items.TryGetValue(uint.Parse(f[1]), out var g);
+                        savedatascript.s.items.TryGetValue(uint.Parse(f[2]), out var c);
+                        if (g == null || c == null || c.car == null) { Check(false, "reload: " + f[4] + " or its car not loaded"); continue; }
+                        bool held = f[3] == "physlocked" ? g.P.physlock != null : g.attachable != null && g.attachable.attached;
+                        Check(held && g.GetComponentInParent<carscript>() == c.car, "reload: " + f[4] + " (" + g.name + ") " + f[3] + " in " + c.name + " again");
+                        Check(InCarList(c.car, g), "reload: " + f[4] + " runs on " + c.name + " (" + c.car.meters.Length + " in its gauge list)");
+                    }
+                    _gPushUntil = Time.realtimeSinceStartup + 3f;
+                    _gForceRpm = 2500f;
+                    return 2.5f;
+                }
+                case 1:
+                {
+                    float speed = _gCar.speed;
+                    float rpm = _gCar.localIgnition && _gCar.Engine != null ? _gForceRpm : 0f;
+                    var rb1 = _gCar.GetComponent<Rigidbody>();
+                    Write("push: moved " + (_gCar.transform.position - _gLoadPos).magnitude.ToString("F2", Ic) + " m, body velocity " + (rb1 != null ? rb1.velocity.magnitude.ToString("F2", Ic) : "-") +
+                          ", car's own body " + (_gCar.RB == null ? "none" : _gCar.RB == rb1 ? "same" : "other") + ", wheels locked " + _gCar.whlocked + ", ignition " + _gCar.localIgnition + ", car enabled " + _gCar.enabled + " active " + _gCar.gameObject.activeInHierarchy + ", timeScale " + Time.timeScale + ", physics auto " + Physics.autoSimulation);
+                    Check(Mathf.Abs(speed) > 0.5f, "reload: the first car is rolling (" + speed.ToString("F2", Ic) + ")");
+                    foreach (var f in _gSaved.Where(x => x[2] == _car.idInSave.ToString()))
+                    {
+                        if (!savedatascript.s.items.TryGetValue(uint.Parse(f[1]), out var g) || g == null) continue;
+                        float s = Needle(g.P.meter, "speed"), r = Needle(g.P.meter, "rpm");
+                        if (!float.IsNaN(s)) Check(Mathf.Abs(s - speed) <= Mathf.Max(0.05f, Mathf.Abs(speed) * 0.01f), "reload: " + f[4] + "'s speed needle reads the car's speed (" + s.ToString("F2", Ic) + " vs " + speed.ToString("F2", Ic) + ")");
+                        if (!float.IsNaN(r)) Check(Mathf.Abs(r - rpm) <= Mathf.Max(1f, rpm * 0.01f) && rpm > 100f, "reload: " + f[4] + "'s rev needle reads the engine (" + r.ToString("F0", Ic) + " vs " + rpm.ToString("F0", Ic) + ")");
+                    }
+                    return -1f;
+                }
             }
             return -1f;
         }

@@ -36,6 +36,7 @@ namespace MountAnything
             {
                 if (args[i] == "-madiag") _mode = args[i + 1].ToLowerInvariant();
                 if (args[i] == "-maseed") int.TryParse(args[i + 1], out _seed);
+                if (args[i] == "-magaugecar") _gWantCar = args[i + 1];
             }
         }
 
@@ -68,7 +69,7 @@ namespace MountAnything
                     Pl.usePickedUpStuff(Pl.pickedUp, hand: false);
                     _heldFrames++;
                 }
-                if (_mode == "gauge" || _mode == "gaugehost") GaugeDrive();
+                if (_mode == "gauge" || _mode == "gaugehost" || _mode == "gaugeload") GaugeDrive();
                 Step();
             }
             catch (Exception e) { Write("ERROR " + e); Finish(); }
@@ -109,8 +110,14 @@ namespace MountAnything
                         Write("joining 127.0.0.1:27070: " + Mp("Join", "127.0.0.1:27070", ""));
                         _at = Time.realtimeSinceStartup + 300f;
                     }
-                    else if (_mode == "load" || _mode == "mphost")
+                    else if (_mode == "load" || _mode == "mphost" || _mode == "gaugeload")
                     {
+                        // the gauge run turned the physics lock on for its session only; off, the glovebox lets go of P on load
+                        if (_mode == "gaugeload")
+                        {
+                            if (!File.Exists(GaugeStateFile)) { Write("no " + GaugeStateFile + ": the gauge run did not save"); Finish(); return; }
+                            settingsscript.s.S.IPhysicsLock = 2; Write("physics lock set to 2, as in the gauge run");
+                        }
                         Write("continuing the last save: " + mainscript.GetLastSavePath());
                         menuhandler.s.AutoContinue();
                     }
@@ -136,7 +143,7 @@ namespace MountAnything
                     return;
                 case 4:
                     if (now < _at) return;
-                    float wait = _mode == "load" ? LoadStep() : _mode == "mphost" ? HostStep() : _mode == "mpjoin" ? JoinStep() : _mode == "eat" ? EatStep() : _mode == "eathost" ? EatHostStep() : _mode == "eatjoin" ? EatJoinStep() : _mode == "gauge" ? GaugeStep() : _mode == "gaugehost" ? GaugeHostStep() : _mode == "gaugejoin" ? GaugeJoinStep() : MountStep();
+                    float wait = _mode == "load" ? LoadStep() : _mode == "mphost" ? HostStep() : _mode == "mpjoin" ? JoinStep() : _mode == "eat" ? EatStep() : _mode == "eathost" ? EatHostStep() : _mode == "eatjoin" ? EatJoinStep() : _mode == "gauge" ? GaugeStep() : _mode == "gaugehost" ? GaugeHostStep() : _mode == "gaugejoin" ? GaugeJoinStep() : _mode == "gaugeload" ? GaugeLoadStep() : MountStep();
                     if (wait < 0f) { Finish(); return; }
                     _at = now + wait;
                     return;
