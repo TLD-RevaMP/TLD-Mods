@@ -1,15 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
-    <AssemblyName>LamborghiniFixes</AssemblyName>
-    <RootNamespace>LamborghiniFixes</RootNamespace>
+    <AssemblyName>Car11Fix</AssemblyName>
+    <RootNamespace>Car11Fix</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <Deterministic>true</Deterministic>
     <DebugType>none</DebugType>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <PathMap>$(MSBuildProjectDirectory)=/src/LamborghiniFixes</PathMap>
+    <PathMap>$(MSBuildProjectDirectory)=/src/Car11Fix</PathMap>
     <!-- BETA branch only (Unity 2022.3.12f1). The game to build against: -p:GameDir=..., else the TLD_DIR environment
          variable, else the default Steam library. -->
     <GameDir Condition="'$(GameDir)' == ''">$(TLD_DIR)</GameDir>

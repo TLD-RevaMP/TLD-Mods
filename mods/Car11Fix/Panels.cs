@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
-namespace LamborghiniFixes
+namespace Car11Fix
 {
     // Car11's collision made from its own drawn shape. The game shipped Car11 with Car10's colliders; boxes laid over it
     // by hand still stood out where the wedge body slopes and left the sills, wheel arches and tail open. Here every

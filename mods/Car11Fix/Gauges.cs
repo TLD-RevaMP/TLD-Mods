@@ -4,7 +4,7 @@ using HarmonyLib;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace LamborghiniFixes
+namespace Car11Fix
 {
     // Car11's seven dials were drawn into the dashboard with nothing moving them, and the dashboard's two gauge slots
     // (Car10's, empty) sat beside them. Each dial is now a part of its own in a slot of its own.

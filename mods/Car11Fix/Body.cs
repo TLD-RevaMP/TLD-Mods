@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace LamborghiniFixes
+namespace Car11Fix
 {
     // Car11's collision and storage, from Car11Finisher (merged here). The game built Car11 from a copy of Car10 and
     // kept Car10's colliders and storage boxes: the body's colliders missed most of the nose and stood out where the two

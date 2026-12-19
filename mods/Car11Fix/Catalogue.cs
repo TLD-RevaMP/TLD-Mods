@@ -5,7 +5,7 @@ using HarmonyLib;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace LamborghiniFixes
+namespace Car11Fix
 {
     // Puts the fixed Car11 into the game's item database. The first time the database is there, its Car11 prefabs
     // (shell, Full, and the parts the fixes touch) are copied under an inactive library object, fixed, and the
@@ -73,7 +73,7 @@ namespace LamborghiniFixes
             building = true;
             try
             {
-                library = new GameObject("LamborghiniFixes library");
+                library = new GameObject("Car11Fix library");
                 library.SetActive(false);
                 Object.DontDestroyOnLoad(library);
                 Fixes.Build(db, library.transform, replaced, added);

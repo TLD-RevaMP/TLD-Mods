@@ -6,7 +6,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
-namespace LamborghiniFixes
+namespace Car11Fix
 {
     internal static partial class Diag
     {

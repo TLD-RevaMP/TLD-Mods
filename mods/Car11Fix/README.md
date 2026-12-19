@@ -1,12 +1,16 @@
-# Lamborghini fixes + Native spawn
+# Car 11 Fix
 
 The beta has an unfinished car in its files: Car11, the wedge-shaped mid-engine supercar (items 402 and 403, parts
 408 to 416). It never turns up in the world, and when spawned from the F1 menu half of it does not work. This mod
 finishes it, using the game's own models.
 
+The mod was started by Yujiro (YujiroX2), who made the first version: the spawning in the world and the fixes to the
+fuel cap, engine, front lid, mirrors, wheels, door glass, radiator and gauges. The body's collision, the storage and frunk, the driver's feet, the
+handbrake, the multiplayer registration and the clearance clip are added on top of that.
+
 BETA branch only (the branch TLD Revamp runs on).
 
-## Native spawn
+## Spawns in the world
 
 Car11, Car11full and every one of their parts are added to the game's own spawn lists, next to the other cars, so they
 turn up in the world like any car: the car as a wreck or complete, its doors, rims, tyres, headlight, engine, radiator,
@@ -33,6 +37,10 @@ front lid and gauges as loot.
 - **Storage**: items put anywhere in the cabin stay where they are while driving: the seats, footwells, behind the
   seats, on the dashboard and on the console. Nothing outside the car (the roof, the windscreen, the rear deck) is
   caught any more.
+- **Ground clearance**: Car 11 is a low car: its drawn floor is only about 18 cm above the bottoms of the wheels (other
+  cars: 27 to 34 cm). The body's collision is cut off 24 cm above the wheels' bottoms, about where the game's own Car 11
+  boxes were, so that bumps do not scrape the nose, the tail and the floor. The few centimetres of body below that
+  have no collision of their own.
 - **Frunk**: the space under the front lid has a floor and walls, and holds what is put in it while the front lid is
   on and shut. Open the lid, or take it off, and the frunk lets go.
 - **Driver**: the feet rest on the pedals, and the handbrake works on the rear wheels.
@@ -43,9 +51,23 @@ front lid and gauges as loot.
   pressure or battery voltage: those needles are worked out from the engine's temperature, revs, oil level and
   whether it runs.
 
+## Needs
+
+The Long Drive's beta branch with BepInEx 5. [TLD RevaMP](https://github.com/TLD-RevaMP/TLD-RevaMP) 0.69.5 or newer is
+needed for multiplayer: the mod registers itself with RevaMP's multiplayer API, and every player in a session must have
+the same version of it. Without RevaMP it works in single player.
+
+## What is not tried
+
+- Getting in and out and opening the doors from the inside (a seated player aims at the door) has not been tried by
+  hand yet.
+- The collision is not as exact as the car is: about 80 % of the surface lies within 3 cm of the collider, the game's
+  own Car10 76 %. Where the body is cut for clearance (see Ground clearance) it is looser.
+
 ## Notes
 
-- New parts use item ids 109200 (front lid) and 109210-109216 (gauges).
-- In multiplayer every player needs the mod (with TLD Revamp's multiplayer the session checks it).
-- 0.2.0 merges in Car11Finisher (Car11's collision, storage and frunk), which was never released on its own. A Car11
-  saved before this version comes back without the front lid and gauges, as it was: fit them like any part.
+- New parts use item ids 109200 (front lid) and 109210-109216 (gauges). A world with those parts in it needs the mod.
+- Every player in a multiplayer session needs the mod (RevaMP's session checks it).
+- 0.3.0 is the first release of the mod: it merges in the work on Car 11's collision, storage and frunk, and has the
+  mod's new name. A Car 11 saved with an earlier test version comes back without the front lid and gauges: fit them
+  like any part.

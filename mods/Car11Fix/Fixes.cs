@@ -4,7 +4,7 @@ using System.Linq;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace LamborghiniFixes
+namespace Car11Fix
 {
     // The fixes, made on copies of the game's prefabs. Positions come from the car's own meshes wherever they can (in
     // the car's frame: x right, y up, z forward), so a change of the model in a game update moves the fixes with it.

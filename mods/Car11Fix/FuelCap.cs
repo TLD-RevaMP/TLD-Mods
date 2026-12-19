@@ -1,7 +1,7 @@
 using System.Linq;
 using UnityEngine;
 
-namespace LamborghiniFixes
+namespace Car11Fix
 {
     // The fuel cap. The filler sits in the floor of the left side intake, but the only cap the car came with is Car10's
     // flap, switched off and still at Car10's right rear, and the cap's switch moves nothing. A screw cap (the game's

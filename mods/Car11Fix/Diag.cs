@@ -8,18 +8,18 @@ using BepInEx;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace LamborghiniFixes
+namespace Car11Fix
 {
     /// Unattended check (test copies only): TheLongDrive.exe -c11diag <tag> [-c11nofix]
     /// New game; Car11full spawned high above the player and held still; then: where its parts are (car frame), what
     /// a player's aim takes first at the wheels and through the closed door windows, the gauges and the fuel flap
     /// used, and pictures of every problem spot. -c11nofix leaves the game's Car11 as it is (the "before").
-    /// Results: BepInEx/LamborghiniFixes-<tag>.txt and BepInEx/LamborghiniFixes-<tag>-*.png.
+    /// Results: BepInEx/Car11Fix-<tag>.txt and BepInEx/Car11Fix-<tag>-*.png.
     internal static partial class Diag
     {
         internal static readonly string Mode;
         private static readonly CultureInfo Ic = CultureInfo.InvariantCulture;
-        private static string Out => System.IO.Path.Combine(Paths.BepInExRootPath, "LamborghiniFixes-" + Mode + ".txt");
+        private static string Out => System.IO.Path.Combine(Paths.BepInExRootPath, "Car11Fix-" + Mode + ".txt");
 
         static Diag()
         {
@@ -38,7 +38,7 @@ namespace LamborghiniFixes
         internal static IEnumerator Run(MonoBehaviour host)
         {
             if (File.Exists(Out)) File.Delete(Out);
-            W("---- Lamborghini fixes " + Plugin.Version + " diag " + Mode + (Catalogue.Off ? " (fixes OFF)" : ""));
+            W("---- Car 11 Fix " + Plugin.Version + " diag " + Mode + (Catalogue.Off ? " (fixes OFF)" : ""));
             while (DataFromMenuScript.s == null || !DataFromMenuScript.s.mainmenu || !menuhandler.isStarted()) yield return null;
             if (Screen.fullScreenMode != FullScreenMode.Windowed || Screen.width > 1280) Screen.SetResolution(1280, 720, FullScreenMode.Windowed);
             yield return new WaitForSecondsRealtime(6);
@@ -242,7 +242,7 @@ namespace LamborghiniFixes
             }
         }
 
-        private static string StateFile => System.IO.Path.Combine(Paths.BepInExRootPath, "LamborghiniFixes-diag-state.txt");
+        private static string StateFile => System.IO.Path.Combine(Paths.BepInExRootPath, "Car11Fix-diag-state.txt");
 
         // what a saved Car11full has to bring back: the new parts in their slots, the door glass, cap and mirrors
         private static string Inventory(GameObject go)
@@ -489,7 +489,7 @@ namespace LamborghiniFixes
                         var tex = new Texture2D(t.width, t.height, TextureFormat.RGB24, false);
                         tex.ReadPixels(new Rect(0, 0, t.width, t.height), 0, 0); tex.Apply();
                         RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
-                        File.WriteAllBytes(System.IO.Path.Combine(Paths.BepInExRootPath, "LamborghiniFixes-" + Mode + "-tex-" + t.name + ".png"), tex.EncodeToPNG());
+                        File.WriteAllBytes(System.IO.Path.Combine(Paths.BepInExRootPath, "Car11Fix-" + Mode + "-tex-" + t.name + ".png"), tex.EncodeToPNG());
                         Object.Destroy(tex);
                         W("texture " + t.name + " " + t.width + "x" + t.height + " on " + r.name + " (" + m.name + "." + prop + ")");
                     }
@@ -506,7 +506,7 @@ namespace LamborghiniFixes
             var tex = new Texture2D(1280, 720, TextureFormat.RGB24, false);
             tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); tex.Apply();
             RenderTexture.active = prev;
-            File.WriteAllBytes(System.IO.Path.Combine(Paths.BepInExRootPath, "LamborghiniFixes-" + Mode + "-" + name + ".png"), tex.EncodeToPNG());
+            File.WriteAllBytes(System.IO.Path.Combine(Paths.BepInExRootPath, "Car11Fix-" + Mode + "-" + name + ".png"), tex.EncodeToPNG());
             Object.Destroy(tex); rt.Release(); Object.Destroy(rt);
         }
     }

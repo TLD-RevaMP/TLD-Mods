@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace LamborghiniFixes
+namespace Car11Fix
 {
     /// Measured numbers, all in the car's own space (metres; +z forward, +y up, +x right). They come from Car 11's
     /// body as the game draws it, measured in game (a height map of its meshes against its colliders), not from any
