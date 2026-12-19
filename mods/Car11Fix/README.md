@@ -61,6 +61,8 @@ the same version of it. Without RevaMP it works in single player.
 
 - Getting in and out and opening the doors from the inside (a seated player aims at the door) has not been tried by
   hand yet.
+- The underside clip is measured with the car at rest (its lowest piece is 24.7 cm above the wheels' bottoms, at or above
+  the game's own Car 11), not yet driven over kerbs and bumps.
 - The collision is not as exact as the car is: about 80 % of the surface lies within 3 cm of the collider, the game's
   own Car10 76 %. Where the body is cut for clearance (see Ground clearance) it is looser.
 
