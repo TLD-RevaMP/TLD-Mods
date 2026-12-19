@@ -17,11 +17,12 @@ Rabbits, the mansion's workers and players all count.
 - **Looks only:** the game's own windscreen blood, which kills the driver on the next crash, is never set by this mod.
 - **Saved:** with [TLD RevaMP](https://github.com/TLD-RevaMP/TLD-RevaMP) (object data, API 7) splats and body blood are
   saved with the world. Road stains are saved next to the save (`<save>.roadkill`), with or without RevaMP.
-- **Multiplayer** (TLD RevaMP): built so that every player sees the same burst, splats, body blood and stains, a player
-  who joins later gets them too, and washing another player's car cleans it for everyone. Every player needs the mod.
-  Not tried with two players yet. One gap: the blood tint on a run-over player's *corpse* shows only on the machine of
-  the player who was run over (RevaMP shares the corpse itself, but there is no mod data on it for this mod to ride
-  on); everything else of that hit (burst, splats on the car, road stain) reaches everyone.
+- **Multiplayer** (TLD RevaMP): tried with two players on two Steam accounts. Every player needs the mod. The burst,
+  the splats on the car, the road stain, washing (a wash on the other player's copy cleans the car for both), the
+  joiner's own hits reaching the host, and a player being run over all work, and a player who joins later gets the
+  stains. Two gaps: the blood on the *body* that was hit (seen with a rabbit; a worker and a run-over player's corpse the same) shows only
+  on the machine that ran the car over it, because these bodies are not shared items that a mod can attach data to;
+  the burst, the splats and the stain of that hit still reach everyone.
 
 ## Needs
 
