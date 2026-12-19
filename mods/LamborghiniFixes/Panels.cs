@@ -27,6 +27,12 @@ namespace LamborghiniFixes
         internal static float MaxAngle = 40f, MaxSize = 1.6f, Flat = 0.04f, Keep = 0.02f, MaxAngle2 = 80f, MaxSize2 = 0.4f, Flat2 = 0.03f,
             Thick = 0.03f, GlassThick = 0.02f, MinArea = 0.01f, MaxDepth = 0.08f, Partner = 0.015f;
 
+        // The drawn floor of Car 11 is only about 17.6 cm above the wheels' bottoms (other cars: 27-34 cm), so its body hits the road on
+        // bumps. Body panels are clipped to MinClear above the wheels' bottoms (WheelBottom is the car-local height of those at rest,
+        // measured) so that the car's underside doesn't catch like a splitter; what is lower than that isn't collision.
+        internal static float MinClear = 0.24f;
+        internal const float WheelBottom = -0.61f;
+
         // meshes that get no collision of their own: small fittings, gauges, controls, the inner glass sheet
         private static readonly string[] Skip =
         {
@@ -66,7 +72,7 @@ namespace LamborghiniFixes
                 foreach (var mf in rs)
                 {
                     bool isGlass = IsGlass(mf.name);
-                    int n = Make(mf, mf.transform, car, isGlass ? glass : solid, isGlass ? GlassThick : Thick, null, isGlass ? null : (Func<Vector3, bool>)EngineOpening, st, shape);
+                    int n = Make(mf, mf.transform, car, isGlass ? glass : solid, isGlass ? GlassThick : Thick, null, isGlass ? null : (Func<Vector3, bool>)EngineOpening, st, shape, MinClear > 0f ? WheelBottom + MinClear : float.NegativeInfinity);
                     if (n >= 0) st.Meshes++;
                 }
             return true;
@@ -143,7 +149,7 @@ namespace LamborghiniFixes
         }
 
         // one mesh -> its panels, under host; returns the number made, -1 if the mesh could not be read
-        private static int Make(MeshFilter mf, Transform host, Transform frame, int layer, float thick, pickupable part, Func<Vector3, bool> leaveOpen, Stats st, Shape shape)
+        private static int Make(MeshFilter mf, Transform host, Transform frame, int layer, float thick, pickupable part, Func<Vector3, bool> leaveOpen, Stats st, Shape shape, float floor = float.NegativeInfinity)
         {
             if (!Read(mf.sharedMesh, out var verts, out var tris, out string why))
             { st.Failed++; if (st.FirstFail == null) st.FirstFail = mf.name + ": " + why; return -1; }
@@ -182,7 +188,7 @@ namespace LamborghiniFixes
                     holder.gameObject.layer = layer;
                     holder.SetParent(host, false);
                 }
-                var mesh = Hull(g, w, holder);
+                var mesh = Hull(g, w, holder, frame, floor);
                 if (!mesh) continue;
                 var go = new GameObject(Marker);
                 go.layer = layer;
@@ -328,7 +334,7 @@ namespace LamborghiniFixes
         }
 
         // a group's triangles and their copies as deep as each member patch goes (against its own facing), in holder space
-        private static Mesh Hull(Group g, Vector3[] w, Transform holder)
+        private static Mesh Hull(Group g, Vector3[] w, Transform holder, Transform frame, float floor)
         {
             var inv = holder.worldToLocalMatrix;
             var verts = new List<Vector3>(); var tri = new List<int>();
@@ -340,8 +346,22 @@ namespace LamborghiniFixes
                 foreach (int t in p.Tris) foreach (int v in p.Corners(t)) if (!idx.ContainsKey(v)) { idx[v] = pts.Count; pts.Add(w[v]); }
                 int n = pts.Count;
                 var depth = -p.Normal * p.Depth;
-                for (int i = 0; i < n; i++) verts.Add(inv.MultiplyPoint3x4(pts[i]));
-                for (int i = 0; i < n; i++) verts.Add(inv.MultiplyPoint3x4(pts[i] + depth));
+                // clip to the floor height (car frame): a piece wholly under it isn't made, the rest is flattened onto it
+                Vector3 Clip(Vector3 q)
+                {
+                    if (floor == float.NegativeInfinity) return q;
+                    var l = frame.InverseTransformPoint(q);
+                    if (l.y >= floor) return q;
+                    l.y = floor; return frame.TransformPoint(l);
+                }
+                if (floor != float.NegativeInfinity)
+                {
+                    float top = float.MinValue;
+                    foreach (var q in pts) top = Mathf.Max(top, Mathf.Max(frame.InverseTransformPoint(q).y, frame.InverseTransformPoint(q + depth).y));
+                    if (top < floor + 0.01f) { verts.RemoveRange(start, verts.Count - start); continue; }
+                }
+                for (int i = 0; i < n; i++) verts.Add(inv.MultiplyPoint3x4(Clip(pts[i])));
+                for (int i = 0; i < n; i++) verts.Add(inv.MultiplyPoint3x4(Clip(pts[i] + depth)));
                 foreach (int t in p.Tris)
                 {
                     var c = p.Corners(t).Select(v => start + idx[v]).ToArray();
