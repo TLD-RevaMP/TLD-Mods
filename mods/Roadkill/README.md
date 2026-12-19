@@ -26,10 +26,11 @@ Rabbits, the mansion's workers and players all count.
 
 ## Needs
 
-The Long Drive's beta branch with BepInEx 5, and [TLD RevaMP](https://github.com/TLD-RevaMP/TLD-RevaMP): its newest
-release. Splats and body blood are kept with the world through RevaMP (Mod API 7), and RevaMP's fix for cars that stopped
-dead on a fleeing rabbit (a game bug) lets those rabbits be run over at all. Without RevaMP the mod still draws blood,
-but splats and body blood are gone after a reload and there is no multiplayer.
+The Long Drive's beta branch with BepInEx 5, and [TLD RevaMP](https://github.com/TLD-RevaMP/TLD-RevaMP) 0.69.5 or
+newer. Splats and body blood are kept with the world through RevaMP (Mod API 7, in 0.69.5). RevaMP's fix for cars that
+stop dead on a fleeing rabbit (a game bug) is not in 0.69.5 yet: until it is released, such a rabbit can stop the car
+dead and leave no blood. Without RevaMP the mod still draws blood, but splats and body blood are gone after a reload and
+there is no multiplayer.
 
 A kill counts when a car hits at 25 km/h or faster and the creature dies right away; a player counts when a car that
 fast is right at them when the game kills them. Shots and falls leave no blood.
