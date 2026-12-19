@@ -19,7 +19,9 @@ Rabbits, the mansion's workers and players all count.
   saved with the world. Road stains are saved next to the save (`<save>.roadkill`), with or without RevaMP.
 - **Multiplayer** (TLD RevaMP): built so that every player sees the same burst, splats, body blood and stains, a player
   who joins later gets them too, and washing another player's car cleans it for everyone. Every player needs the mod.
-  Not tried with two players yet.
+  Not tried with two players yet. One gap: the blood tint on a run-over player's *corpse* shows only on the machine of
+  the player who was run over (RevaMP shares the corpse itself, but there is no mod data on it for this mod to ride
+  on); everything else of that hit (burst, splats on the car, road stain) reaches everyone.
 
 ## Needs
 
