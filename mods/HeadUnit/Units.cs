@@ -27,7 +27,7 @@ namespace HeadUnit
             public int Id;                 // item id (set at registration)
             public string[] Cars;          // itemdatabase.i names of the cars it fits
             public int LootWeight;         // against 100 for each of the game's radios
-            public Color Body, Screen;     // the bezel; the screen's phosphor (everything on it is drawn in it)
+            public Color Body, Screen;     // the bezel; the screen's phosphor (everything on it but the video is drawn in it)
             public string Tag => "headunit." + Key;
         }
 
