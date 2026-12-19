@@ -61,8 +61,10 @@ the same version of it. Without RevaMP it works in single player.
 
 - Getting in and out and opening the doors from the inside (a seated player aims at the door) has not been tried by
   hand yet.
-- The underside clip is measured with the car at rest (its lowest piece is 24.7 cm above the wheels' bottoms, at or above
-  the game's own Car 11), not yet driven over kerbs and bumps.
+- The underside clip was tried in a simulated drive over a ridge 2.4 m long across the road at 5 m/s, not by hand on a
+  real road. The car's lowest body piece is 24.7 cm above the wheels' bottoms. Over ridges 14 and 18 cm high it lost
+  less speed than the game's own Car 11 does, and a 22 cm ridge, which stops the game's own, it got over. The seat
+  boxes under the cabin still touch first, as in the game's own car.
 - The collision is not as exact as the car is: about 80 % of the surface lies within 3 cm of the collider, the game's
   own Car10 76 %. Where the body is cut for clearance (see Ground clearance) it is looser.
 
