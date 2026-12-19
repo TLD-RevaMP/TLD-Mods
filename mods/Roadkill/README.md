@@ -21,6 +21,13 @@ Rabbits, the mansion's workers and players all count.
   who joins later gets them too, and washing another player's car cleans it for everyone. Every player needs the mod.
   Not tried with two players yet.
 
+## Needs
+
+The Long Drive's beta branch with BepInEx 5, and [TLD RevaMP](https://github.com/TLD-RevaMP/TLD-RevaMP): its newest
+release. Splats and body blood are kept with the world through RevaMP (Mod API 7), and RevaMP's fix for cars that stopped
+dead on a fleeing rabbit (a game bug) lets those rabbits be run over at all. Without RevaMP the mod still draws blood,
+but splats and body blood are gone after a reload and there is no multiplayer.
+
 A kill counts when a car hits at 25 km/h or faster and the creature dies right away; a player counts when a car that
 fast is right at them when the game kills them. Shots and falls leave no blood.
 
