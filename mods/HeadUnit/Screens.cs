@@ -50,7 +50,7 @@ namespace HeadUnit
         public bool ToolsDownloading;
 
         // NAV
-        public string Scale = "";
+        public string Driven = "";             // whole km this game has been driven ("": not known)
         public int North;                        // degrees, where north points on the screen (0: up)
         public bool ZoomInMax, ZoomOutMax;
 
@@ -63,7 +63,7 @@ namespace HeadUnit
             Rows.Clear(); RowsTop = RowsCount = QueueCount = 0; Big = ClearArmed = false;
             Bar = ""; Typing = Cursor = Searching = IsLink = Update = ResultsShown = false;
             ToolsWhat = ToolsWhere = ToolsStatus = ""; ToolsDownloading = false;
-            Scale = ""; North = 0; ZoomInMax = ZoomOutMax = false;
+            Driven = ""; North = 0; ZoomInMax = ZoomOutMax = false;
         }
 
         /// Everything drawn, as one string: the canvas is drawn again only when it changes.
@@ -88,7 +88,7 @@ namespace HeadUnit
                 case View.Tools:
                     sb.Append('|').Append(ToolsWhat).Append('|').Append(ToolsWhere).Append('|').Append(ToolsStatus).Append(ToolsDownloading).Append(Progress.ToString("F2")); break;
                 case View.Nav:
-                    sb.Append('|').Append(Scale).Append(North).Append(ZoomInMax).Append(ZoomOutMax); break;
+                    sb.Append('|').Append(Driven).Append(North).Append(ZoomInMax).Append(ZoomOutMax); break;
             }
             return sb.ToString();
         }
@@ -451,9 +451,10 @@ namespace HeadUnit
             c.Text(716, 20, "N", 2, Crt.Dim);
             TextButton(m, c, l, "zoom+", 712, 150, 72, 72, "+", 5, faint: m.ZoomInMax);
             TextButton(m, c, l, "zoom-", 712, 232, 72, 72, "-", 5, faint: m.ZoomOutMax);
-            // how far ahead the map reaches
-            c.Icon(Crt.Glyph.Up, 748 - 11, 372, 2, Crt.Dim);
-            c.TextCentred(748, 396, m.Scale, 3, Crt.Full, 92);
+            // how far this game has been driven (the game's own count, kept in the save)
+            if (m.Driven.Length == 0) return;
+            c.TextCentred(748, 372, m.Driven, 3, Crt.Full, 92);
+            c.TextCentred(748, 400, "KM", 2, Crt.Dim, 92);
         }
 
         /// `s` in lines up to `w` px wide, at most `lines` of them.
