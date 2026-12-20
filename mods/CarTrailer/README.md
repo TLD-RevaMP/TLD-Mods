@@ -24,6 +24,10 @@ Also useful outside multiplayer:
 - making a built item tow well: its weight through the game's mass script, springs, the weight's place, a sway
   damper (`SwayDamper.cs`). Measured against the game's trailer by `tools/cartrailerride.py` and `tools/cartrailersway.py`;
 - building a prefab from pieces of other items' prefabs, scripts included (`BrakasBed.cs`).
+- a storage area (the game's `mountStuff`) whose box doesn't get in the player's way: the area finds what is in it
+  with its own overlap test over the box's place and size, so the box's collider is switched off. Left on (up to
+  0.1.2), the box, a trigger over the whole bed, caught the player's pickup, use and push rays: from beside the trailer
+  nothing on the bed could be picked up, only the trailer pushed.
 
 ## Files
 
@@ -33,7 +37,7 @@ Also useful outside multiplayer:
 | `BrakasBed.cs` | Copies the Brakas's bed, colliders and ramp onto the trailer |
 | `ExtraWheels.cs` | Removes the extra wheels older saves stacked on the trailer |
 | `SwayDamper.cs` | Damps the trailer swinging behind the car |
-| `Probe.cs`, `ContactLog.cs` | Test hooks for the debug bridge (`call CarTrailer.Probe.Wheels`, `Ride`, `Physics`, `Tune`, `Kick`) |
+| `Probe.cs`, `ContactLog.cs` | Test hooks for the debug bridge (`call CarTrailer.Probe.Wheels`, `Ride`, `Physics`, `Tune`, `Kick`; reach on the bed: `Load`, `Aim`, `Sees`, `Grab`, `Drop`, `Area`, `Hitch`) |
 
 Tested in a two-machine session by `tools/cartrailer.py`, plus `tools/trailerload.py` and the other trailer tests;
 saving and loading by `tools/cartrailersave.py`.

@@ -267,6 +267,13 @@ namespace CarTrailer
                     if (lc.GetType().Name == "layerScript" && areaGo.GetComponent(lc.GetType()) == null) areaGo.AddComponent(lc.GetType());
             }
             else { areaGo.transform.localPosition = new Vector3(0f, floorY + 0.36f, 0.5f); col.size = new Vector3(1.7f, 0.72f, 4.9f); }
+            // The box only marks where the area is: mountStuff finds what is in it with its own overlap test over the box's
+            // place and size (Physics.OverlapBox), and nothing else asks the collider. Switched on, the box (a trigger on the
+            // Default layer over the whole bed) caught the player's pickup, use and push rays, which hit triggers: from
+            // beside the trailer every look at the bed stopped on the box, so nothing on the bed could be picked up, only
+            // the trailer pushed; things were in reach only from on the bed (a ray that starts inside a box doesn't hit
+            // it). Off, nothing hits or touches it, and the area still finds and holds what it held before.
+            col.enabled = false;
             var mount = areaGo.AddComponent<mountStuff>();
             mount.sType = mountStuff.storageType.trunk;
             mount.noPhysicsLock = true;
