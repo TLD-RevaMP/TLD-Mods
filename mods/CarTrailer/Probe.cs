@@ -187,5 +187,286 @@ namespace CarTrailer
             string Id(int i) { var s = db.items[i] != null ? db.items[i].GetComponent<tosaveitemscript>() : null; return s != null ? s.id.ToString() : "none"; }
             return $"utanfuto {Id((int)itemdatabase.i.utanfuto)}, utanfutofull {Id((int)itemdatabase.i.utanfutofull)}, cartrailer {Id(Plugin.ItemId)}, full {Id(Plugin.FullItemId)} ({(db.items[Plugin.FullItemId] != null ? db.items[Plugin.FullItemId].name : "none")}); holder children {Plugin.HolderChildren}";
         }
+
+        // ---- reach (tools: trailerreach.py on the bench): can a player standing beside the trailer grab what lies on its bed?
+        // Items are spawned on the bed, the player is put beside the trailer (or on it) looking at one, and what the game's
+        // own pickup decision says (fpscontroller.BcanPickup, set by its pickup ray each frame) and what its rays hit is read.
+
+        static readonly List<pickupable> Loaded = new List<pickupable>();
+        static pickupable _aimed;
+
+        static utanfutoscript CarTrailerNearest()
+        {
+            var pl = mainscript.s.player.transform.position;
+            utanfutoscript best = null; float bd = float.MaxValue;
+            foreach (var t in Object.FindObjectsOfType<utanfutoscript>())
+            {
+                var s = t.GetComponent<tosaveitemscript>();
+                if (s == null || s.id != Plugin.ItemId) continue;
+                float d = (t.transform.position - pl).sqrMagnitude;
+                if (d < bd) { bd = d; best = t; }
+            }
+            return best;
+        }
+
+        static string F(float v) => v.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+        static string V(Vector3 v) => "(" + F(v.x) + " " + F(v.y) + " " + F(v.z) + ")";
+        static float P(string s) => float.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
+
+        /// The bed's surface under a point in the trailer's space (solid colliders only).
+        static Vector3 OnBed(Transform tr, float x, float z)
+        {
+            var top = tr.TransformPoint(new Vector3(x, 3f, z));
+            if (UnityEngine.Physics.Raycast(top, -tr.up, out var hit, 6f, ~0, QueryTriggerInteraction.Ignore)) return hit.point;
+            return tr.TransformPoint(new Vector3(x, 0.6f, z));
+        }
+
+        /// "id x1,z1 x2,z2 ...": an item of that id dropped onto the bed at each point (the trailer's space), 0.3 m above it.
+        public static string Load(string spec)
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var parts = spec.Split(new[] { ' ', ';' }, System.StringSplitOptions.RemoveEmptyEntries);
+            int id = int.Parse(parts[0]);
+            var db = itemdatabase.s;
+            if (id <= 0 || id >= db.items.Length || db.items[id] == null) return "no item " + id;
+            var names = new List<string>();
+            for (int k = 1; k < parts.Length; k++)
+            {
+                var xz = parts[k].Split(',');
+                var at = OnBed(t.transform, P(xz[0]), P(xz[1])) + t.transform.up * 0.3f;
+                var go = Object.Instantiate(db.items[id], at, t.transform.rotation);
+                var save = savedatascript.s.InitAfterSpawn(go, savedatascript.s.GetNewKey());
+                if (save != null && save.P != null) { Loaded.Add(save.P); names.Add((Loaded.Count - 1) + ":" + go.name); }
+            }
+            return string.Join(", ", names);
+        }
+
+        /// The spawned items: where each is in the trailer's space, whether the trailer holds it (its storage area's lock:
+        /// a child of the area, no rigidbody of its own) and whether the player holds it.
+        public static string Items()
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var rows = new List<string>();
+            for (int i = 0; i < Loaded.Count; i++)
+            {
+                var p = Loaded[i];
+                if (p == null) { rows.Add(i + ": gone"); continue; }
+                var lp = t.transform.InverseTransformPoint(p.transform.position);
+                rows.Add(i + ": at " + V(lp) + " lock " + (p.physlock != null ? p.physlock.name : "-") + " child " + (p.transform.IsChildOf(t.transform) ? "y" : "n")
+                         + " rb " + (p.GetComponent<Rigidbody>() == null ? "n" : p.GetComponent<Rigidbody>().isKinematic ? "kin" : p.GetComponent<Rigidbody>().IsSleeping() ? "asleep" : "y") + " held " + (mainscript.s.player.pickedUp == p ? "y" : "n"));
+            }
+            return rows.Count == 0 ? "none" : string.Join(" | ", rows);
+        }
+
+        /// "i side dist": the player stands `dist` metres out from the bed's edge on a side (L, R, B behind, F ahead, or
+        /// IN: on the bed 1 m behind the item, HERE: where the player is) and looks at item i (or "x,y,z": a point in the
+        /// trailer's space).
+        public static string Aim(string spec)
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var a = spec.Split(new[] { ' ', ';' }, System.StringSplitOptions.RemoveEmptyEntries);
+            var pl = mainscript.s.player; var tr = t.transform;
+            Vector3 target;
+            if (a[0].Contains(","))
+            {
+                var c = a[0].Split(',');
+                target = tr.TransformPoint(new Vector3(P(c[0]), P(c[1]), P(c[2])));
+                _aimed = null;
+            }
+            else
+            {
+                int i = int.Parse(a[0]);
+                if (i < 0 || i >= Loaded.Count || Loaded[i] == null) return "no item " + i;
+                _aimed = Loaded[i];
+                target = Centre(_aimed);
+            }
+            var lt = tr.InverseTransformPoint(target);
+            if (a.Length > 1 && a[1] == "HERE") { LookAt(pl, target); return "looking at " + V(lt) + " from " + V(tr.InverseTransformPoint(pl.Cam.transform.position)); }
+            float dist = a.Length > 2 ? P(a[2]) : 0.8f;
+            Vector3 stand;   // feet, trailer space
+            switch (a.Length > 1 ? a[1] : "L")
+            {
+                case "R": stand = new Vector3(BedHalfX(t) + dist, 0f, lt.z); break;
+                case "B": stand = new Vector3(lt.x, 0f, BedRearZ(t) - dist); break;
+                case "F": stand = new Vector3(lt.x, 0f, BedFrontZ(t) + dist); break;
+                case "IN": stand = new Vector3(lt.x, 0f, lt.z - 1f); break;
+                default: stand = new Vector3(-BedHalfX(t) - dist, 0f, lt.z); break;
+            }
+            Vector3 feet;
+            if (a.Length > 1 && a[1] == "IN") feet = OnBed(tr, stand.x, stand.z);
+            else
+            {
+                // the ground there, under the trailer's own colliders
+                var top = tr.TransformPoint(new Vector3(stand.x, 4f, stand.z));
+                feet = top + Vector3.down * 2f;
+                foreach (var h in UnityEngine.Physics.RaycastAll(top, Vector3.down, 12f, ~0, QueryTriggerInteraction.Ignore))
+                    if (h.collider.transform.root != tr.root && h.collider.transform.root != pl.transform.root && (feet == top + Vector3.down * 2f || h.point.y > feet.y)) feet = h.point;
+            }
+            pl.Teleport(feet + Vector3.up * 0.05f);
+            LookAt(pl, target);
+            return "standing at " + V(tr.InverseTransformPoint(feet)) + ", looking at " + V(lt);
+        }
+
+        static void LookAt(fpscontroller pl, Vector3 target)
+        {
+            var d = target - pl.Cam.transform.position;
+            var flat = new Vector3(d.x, 0f, d.z);
+            if (flat.sqrMagnitude > 1e-4f) pl.BodyRot.rotation = Quaternion.LookRotation(flat);
+            pl.FyRot = -Mathf.Atan2(d.y, flat.magnitude) * Mathf.Rad2Deg;
+            if (!mainscript.IsVR()) pl.Th.localEulerAngles = new Vector3(pl.FyRot, 0f, 0f);
+        }
+
+        /// Looks again at the aimed item (the camera settles a frame after a teleport).
+        public static string Reaim()
+        {
+            var pl = mainscript.s.player;
+            if (_aimed == null) return "nothing aimed";
+            LookAt(pl, Centre(_aimed));
+            return "ok";
+        }
+
+        /// The middle of the item's biggest solid collider that the game's pickup ray can hit (not a cap or handle).
+        static Vector3 Centre(pickupable p)
+        {
+            var pl = mainscript.s.player; Collider best = null; float bv = -1f;
+            foreach (var c in p.GetComponentsInChildren<Collider>())
+            {
+                if (!c.enabled || c.isTrigger || (pl.pickupLayer.value & (1 << c.gameObject.layer)) == 0) continue;
+                var e = c.bounds.size; float v = e.x * e.y * e.z;
+                if (v > bv) { bv = v; best = c; }
+            }
+            return best != null ? best.bounds.center : p.transform.position;
+        }
+
+        static float BedHalfX(utanfutoscript t)
+        {
+            var area = t.transform.Find("CarMount");
+            var bc = area != null ? area.GetComponent<BoxCollider>() : null;
+            return Mathf.Max(Plugin.BedHalfWidth, bc != null ? bc.size.x * 0.5f : 0f);
+        }
+
+        /// After a load: the items of this id on or near the bed (within 1 m of the storage area's box) become the list.
+        public static string Collect(string id)
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            int n = int.Parse(id);
+            var area = t.transform.Find("CarMount"); var bc = area != null ? area.GetComponent<BoxCollider>() : null;
+            if (bc == null) return "no storage area";
+            Loaded.Clear(); _aimed = null;
+            var found = new List<pickupable>();
+            foreach (var s in Object.FindObjectsOfType<tosaveitemscript>())
+            {
+                if (s.id != n || s.P == null) continue;
+                var lp = area.InverseTransformPoint(s.transform.position) - bc.center;
+                var half = bc.size * 0.5f + Vector3.one;
+                if (Mathf.Abs(lp.x) <= half.x && Mathf.Abs(lp.y) <= half.y && Mathf.Abs(lp.z) <= half.z) found.Add(s.P);
+            }
+            // in order along the bed, front first, as they were loaded
+            found.Sort((a, b) => t.transform.InverseTransformPoint(b.transform.position).z.CompareTo(t.transform.InverseTransformPoint(a.transform.position).z));
+            Loaded.AddRange(found);
+            return Items();
+        }
+
+        static float BedRearZ(utanfutoscript t) => BedZ(t, true);
+        static float BedFrontZ(utanfutoscript t) => BedZ(t, false);
+        static float BedZ(utanfutoscript t, bool rear)
+        {
+            var area = t.transform.Find("CarMount");
+            var bc = area != null ? area.GetComponent<BoxCollider>() : null;
+            if (bc == null) return rear ? -3f : 2f;
+            float z = area.localPosition.z + bc.center.z;
+            return rear ? z - bc.size.z * 0.5f : z + bc.size.z * 0.5f;
+        }
+
+        /// What the player looking now sees: the game's own pickup decision (BcanPickup and its prompt), and the first thing
+        /// the game's pickup, use and push rays (fpscontroller: the camera's forward, FrayRange, its masks) hit, with every
+        /// hit of the pickup ray along the way.
+        public static string Sees()
+        {
+            var pl = mainscript.s.player; var cam = pl.Cam.transform;
+            var t = CarTrailerNearest();
+            string Hit(LayerMask mask)
+            {
+                if (!UnityEngine.Physics.Raycast(cam.position, cam.forward, out var h, pl.FrayRange, mask)) return "nothing";
+                return Desc(h, t);
+            }
+            var all = UnityEngine.Physics.RaycastAll(cam.position, cam.forward, pl.FrayRange, pl.pickupLayer);
+            System.Array.Sort(all, (x, y) => x.distance.CompareTo(y.distance));
+            var hits = new List<string>(); foreach (var h in all) hits.Add(Desc(h, t));
+            var held = pl.pickedUp;
+            return "canPickup " + pl.BcanPickup + (pl.BcanPickup ? " (" + pl.StringPickup + ")" : "") + " aimedItem " + (_aimed != null ? _aimed.name : "-")
+                   + " | pickup ray: " + Hit(pl.pickupLayer) + " | use ray: " + Hit(pl.useLayer) + " | push ray: " + Hit(pl.pushLayer)
+                   + " | pickup ray all: " + (hits.Count == 0 ? "none" : string.Join("; ", hits)) + " | holding " + (held != null ? held.name : "-")
+                   + " | range " + F(pl.FrayRange) + " cam " + (t != null ? V(t.transform.InverseTransformPoint(cam.position)) : "");
+        }
+
+        static string Desc(RaycastHit h, utanfutoscript t)
+        {
+            var c = h.collider; var p = c.GetComponentInParent<pickupable>();
+            string who = _aimed != null && p == _aimed ? "THE ITEM" : t != null && c.transform.IsChildOf(t.transform) && (p == null || !p.transform.IsChildOf(t.transform) || p.transform == t.transform) ? "trailer" : p != null ? "item " + p.name : c.transform.root.name;
+            return c.name + " [" + who + ", layer " + LayerMask.LayerToName(c.gameObject.layer) + (c.isTrigger ? ", trigger" : "") + ", " + F(h.distance) + " m]";
+        }
+
+        /// The player grabs what the game offers to pick up, as its pickup button does (fpscontroller.Pickup with the ray's
+        /// point), only when the game's own decision (BcanPickup) is to pick up and its pickup ray is on the aimed item.
+        public static string Grab()
+        {
+            var pl = mainscript.s.player; var cam = pl.Cam.transform;
+            if (pl.pickedUp != null) return "already holding " + pl.pickedUp.name;
+            if (!UnityEngine.Physics.Raycast(cam.position, cam.forward, out var h, pl.FrayRange, pl.pickupLayer)) return "refused: the pickup ray hits nothing";
+            var p = h.collider.GetComponentInParent<pickupable>();
+            if (!pl.BcanPickup) return "refused: the game offers no pickup (ray on " + h.collider.name + ")";
+            if (p == null || (_aimed != null && p != _aimed)) return "refused: the ray is on " + h.collider.name + ", not the item";
+            pl.Pickup(p, h.point);
+            return "picked " + p.name;
+        }
+
+        /// Lets go of what the player holds (fpscontroller.Drop, the game's drop).
+        public static string Drop() { var pl = mainscript.s.player; if (pl.pickedUp == null) return "holding nothing"; var n = pl.pickedUp.name; pl.Drop(); return "dropped " + n; }
+
+        /// The nearest car trailer's storage area: its box (layer, collider on/off, trigger), what it holds.
+        public static string Area()
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var m = t.GetComponentInChildren<mountStuff>(true); if (m == null) return "no storage area";
+            var c = m.col;
+            return m.name + ": " + m.sType + " noPhysicsLock " + m.noPhysicsLock + ", box " + (c != null ? "layer " + LayerMask.LayerToName(c.gameObject.layer) + " enabled " + c.enabled + " trigger " + c.isTrigger + " size " + V(c.size) + " at " + V(t.transform.InverseTransformPoint(c.transform.TransformPoint(c.center))) : "none")
+                   + ", stored " + m.stored.Count + ", cars " + m.storedcars.Count + ", physics lock setting " + settingsscript.s.S.IPhysicsLock;
+        }
+
+        /// Removes the spawned items.
+        public static string Clear() { int n = 0; foreach (var p in Loaded) if (p != null) { Object.Destroy(p.gameObject); n++; } Loaded.Clear(); _aimed = null; return "removed " + n; }
+
+        /// Hitches the nearest car trailer to the nearest car (as RevaMP's `mount hitch` does outside a session: the trailer to
+        /// where its drawbar meets the car's tow ball, the drawbar's part script attached to that slot), handbrake off.
+        public static string Hitch()
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var tr = t.GetComponent<tosaveitemscript>(); var grip = tr.attachable;
+            if (grip == null) return "the trailer has no grip";
+            if (grip.attached) return "already hitched";
+            carscript car = null; float bd = float.MaxValue;
+            foreach (var c in Object.FindObjectsOfType<carscript>())
+            {
+                float d = (c.transform.position - t.transform.position).sqrMagnitude;
+                if (d < bd && c.GetComponentInParent<utanfutoscript>() == null) { bd = d; car = c; }
+            }
+            if (car == null) return "no car";
+            foreach (var s in car.GetComponentsInChildren<partslotscript>(true))
+            {
+                bool can = false;
+                try { can = s.tipus != null && s.CanCraft(grip); } catch { }
+                if (!can || s.T == null) continue;
+                var gp = grip.GetComponent<pickupable>();
+                if (grip.tosave == null) grip.tosave = gp != null && gp.tosave != null ? gp.tosave : tr;
+                var off = s.T.position - grip.transform.position;
+                foreach (var body in new[] { tr.GetComponent<Rigidbody>(), grip.GetComponent<Rigidbody>() })
+                    if (body != null) { body.transform.position += off; body.position = body.transform.position; body.velocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
+                grip.Attach(s);
+                if (t.brake != null) t.brake.currentTurnState = 0;
+                return "hitched to " + car.name + " at " + s.name;
+            }
+            return "no slot of " + car.name + " takes the drawbar";
+        }
     }
 }
