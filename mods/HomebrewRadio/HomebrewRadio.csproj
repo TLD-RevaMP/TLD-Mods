@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Homebrew Radio: your own radio stations from folders and internet streams (README.md, PLAN.md). -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>HomebrewRadio</AssemblyName>
+    <RootNamespace>HomebrewRadio</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <!-- false: the decoder below (NuGet) goes inside the mod's DLL, not next to it (RevaMP's mod list installs one DLL) -->
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <PathMap>$(MSBuildProjectDirectory)=/src/$(MSBuildProjectName)</PathMap>
+    <!-- BETA branch only. The game to build against: -p:GameDir=..., else the TLD_DIR environment variable, else Steam's
+         default library (Windows or Linux). -->
+    <GameDir Condition="'$(GameDir)' == ''">$(TLD_DIR)</GameDir>
+    <GameDir Condition="'$(GameDir)' == '' And '$(OS)' == 'Windows_NT'">C:/Program Files (x86)/Steam/steamapps/common/The Long Drive</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">$(HOME)/.local/share/Steam/steamapps/common/The Long Drive</GameDir>
+    <Managed>$(GameDir)/TheLongDrive_Data/Managed</Managed>
+    <!-- RevaMP's multiplayer API (the session dial, M4): the one installed in the game, or -p:MpApi=<TLDRevamp.Multiplayer.dll> -->
+    <MpApi Condition="'$(MpApi)' == ''">$(GameDir)/BepInEx/plugins/TLDRevamp/TLDRevamp.Multiplayer.dll</MpApi>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- MP3 internet radio streams are decoded here (Unity can't open a network stream) by NLayer: MIT
+         (THIRD-PARTY-NOTICES.txt), pinned, no dependencies. Ogg and AAC streams go through the optional converter. -->
+    <PackageReference Include="NLayer" Version="[3.0.1]" GeneratePathProperty="true" />
+    <EmbeddedResource Include="THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
+  </ItemGroup>
+  <!-- loaded from there by Bundled.cs; the package's path is known only once it is restored -->
+  <Target Name="EmbedDecoder" BeforeTargets="AssignTargetPaths">
+    <Error Condition="!Exists('$(PkgNLayer)/lib/netstandard2.0/NLayer.dll')" Text="NLayer's DLL isn't where it was in 3.0.1: the mod would ship without its MP3 decoder" />
+    <ItemGroup><EmbeddedResource Include="$(PkgNLayer)/lib/netstandard2.0/NLayer.dll" LogicalName="NLayer.dll" /></ItemGroup>
+  </Target>
+  <ItemGroup>
+    <!-- the game's assemblies and BepInEx, from the game folder (never shipped) -->
+    <Reference Include="$(Managed)/Assembly-CSharp.dll;$(Managed)/UnityEngine.dll;$(Managed)/UnityEngine.*Module.dll" Private="false" />
+    <Reference Include="$(GameDir)/BepInEx/core/BepInEx.dll;$(GameDir)/BepInEx/core/0Harmony.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- calls guarded in Revamp.cs / Net.cs: the mod runs without RevaMP (single player) -->
+    <Reference Include="TLDRevamp.Multiplayer"><HintPath>$(MpApi)</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

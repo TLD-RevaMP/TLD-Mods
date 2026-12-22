@@ -1,0 +1,4 @@
+# Files shipped in the release zip besides HomebrewRadio.dll (tools/package.py):
+#   bin:<file>  from the build output (next to the mod DLL)
+#   src:<file>  from this folder
+src:THIRD-PARTY-NOTICES.txt
