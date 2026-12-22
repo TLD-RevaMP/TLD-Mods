@@ -8,6 +8,7 @@ browser.
 | --- | --- |
 | [BusGut](mods/BusGut) | Empties the game's buses into cargo space |
 | [MountAnything](mods/MountAnything) | Mounts any held item anywhere, with a placement preview |
+| [Biomes](mods/Biomes) | Many landscapes for new games: forests, dunes, canyons, mountains and swamps, with rivers and lakes |
 | [TerrainChoice](mods/TerrainChoice) | Pick crossroads, main road only or the old 2023 terrain for a new game |
 | [HeadUnit](mods/HeadUnit) | A digital head unit for the radio slot with a YouTube queue everyone in the car shares, and a map out to 100 km (the far zooms need RevaMP with Mod API 9) |
 | [TvBrowser](mods/TvBrowser) | A web browser on the game's TV, used with the keyboard and mouse; everyone sees the same page, and replays show it |

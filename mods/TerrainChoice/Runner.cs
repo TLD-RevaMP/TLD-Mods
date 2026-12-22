@@ -31,7 +31,8 @@ namespace TerrainChoice
                     catch (Exception e) { _fallback = true; Plugin.Log.LogWarning("New-game UI: " + e + "\nUsing the fallback panel."); }
                 }
                 // the config may change elsewhere (config manager, the file): keep the dropdown showing it
-                if (_dropdown != null && _dropdown.value != (int)Plugin.NewGameTerrain.Value) _dropdown.SetValueWithoutNotify((int)Plugin.NewGameTerrain.Value);
+                // a picked add-on landscape stands until another entry is picked (its mode is its road layout)
+                if (_dropdown != null && _dropdown.value != NewGameUi.Value()) _dropdown.SetValueWithoutNotify(NewGameUi.Value());
             }
             Diag.Tick();
         }

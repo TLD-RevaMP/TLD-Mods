@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A separate mod: many distinct landscapes (biomes) as a new-game terrain. Needs TLD RevaMP. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>Biomes</AssemblyName>
+    <RootNamespace>Biomes</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <PathMap>$(MSBuildProjectDirectory)=/src/$(MSBuildProjectName)</PathMap>
+    <!-- BETA branch only. The game to build against: -p:GameDir=..., else the TLD_DIR environment variable, else Steam's
+         default library (Windows or Linux). -->
+    <GameDir Condition="'$(GameDir)' == ''">$(TLD_DIR)</GameDir>
+    <GameDir Condition="'$(GameDir)' == '' And '$(OS)' == 'Windows_NT'">C:/Program Files (x86)/Steam/steamapps/common/The Long Drive</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">$(HOME)/.local/share/Steam/steamapps/common/The Long Drive</GameDir>
+    <Managed>$(GameDir)/TheLongDrive_Data/Managed</Managed>
+    <!-- RevaMP's mod API (terrain sources, session settings): the one installed in the game, or -p:MpApi=<TLDRevamp.Multiplayer.dll> -->
+    <MpApi Condition="'$(MpApi)' == ''">$(GameDir)/BepInEx/plugins/TLDRevamp/TLDRevamp.Multiplayer.dll</MpApi>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- the off-game tools build on their own -->
+    <Compile Remove="Tools/**" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- a release carries its data inside the DLL (RevaMP's Mods list installs one file per mod); built outside git -->
+    <EmbeddedResource Include="$(BiomesArt)" LogicalName="Biomes.art" Condition="'$(BiomesArt)' != ''" />
+    <EmbeddedResource Include="$(BiomesShaders)" LogicalName="Biomes.shaders" Condition="'$(BiomesShaders)' != ''" />
+    <EmbeddedResource Include="CREDITS.md" LogicalName="CREDITS.md" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- the game's assemblies and BepInEx, from the game folder (never shipped) -->
+    <Reference Include="$(Managed)/Assembly-CSharp.dll;$(Managed)/com.rlabrecque.steamworks.net.dll;$(Managed)/Unity.TextMeshPro.dll;$(Managed)/UnityEngine.dll;$(Managed)/UnityEngine.UI.dll;$(Managed)/UnityEngine.*Module.dll" Private="false" />
+    <Reference Include="$(GameDir)/BepInEx/core/BepInEx.dll;$(GameDir)/BepInEx/core/0Harmony.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="TLDRevamp.Multiplayer"><HintPath>$(MpApi)</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

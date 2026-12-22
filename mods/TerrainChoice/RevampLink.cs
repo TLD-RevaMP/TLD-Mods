@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
@@ -81,6 +82,54 @@ namespace TerrainChoice
             try { TLDRevamp.Multiplayer.MpApi.RegisterMod("terrainchoice", "TerrainChoice", Plugin.Version, typeof(RevampLink).Assembly); }
             catch (Exception e) { Plugin.Log.LogWarning("RevaMP mod registration: " + e.Message); }
         }
+
+        // ------------------------------------------------------------------ add-on landscapes (RevaMP's TerrainApi)
+
+        /// A landscape from another mod (RevaMP's TerrainApi, e.g. Biomes): its name, and which road layout it runs on.
+        internal sealed class Landscape
+        {
+            public object Source; public string Name; public bool MainRoadOnly;
+        }
+
+        private static List<Landscape> _landscapes;
+        /// The landscape picked for the next new game on our dropdown (not remembered across game starts, like
+        /// RevaMP's own dropdown), -1 = none: the terrain modes as before.
+        public static int ChosenLandscape = -1;
+
+        /// The add-on landscapes RevaMP knows (none without RevaMP, or with a RevaMP before its Terrain API).
+        public static List<Landscape> Landscapes()
+        {
+            if (_landscapes != null) return _landscapes;
+            var list = new List<Landscape>();
+            if (Active)
+            {
+                try { ReadLandscapes(list); }
+                catch (Exception e) { Plugin.Log.LogInfo("RevaMP has no add-on landscapes here (" + e.GetType().Name + ")"); list.Clear(); }
+            }
+            return _landscapes = list;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ReadLandscapes(List<Landscape> list)
+        {
+            foreach (var s in TLDRevamp.Multiplayer.TerrainApi.Sources)
+                if (s != null) list.Add(new Landscape { Source = s, Name = s.Name, MainRoadOnly = s.MainRoadOnly });
+        }
+
+        /// Pick landscape i for the next new game (-1: none). Its road layout becomes our terrain mode, so the world's
+        /// roads, its save suffix and a joiner's terrain all agree with it; the old 2023 world never runs under it.
+        public static void ChooseLandscape(int i)
+        {
+            var list = Landscapes();
+            if (i < 0 || i >= list.Count) i = -1;
+            ChosenLandscape = i;
+            if (i >= 0) Plugin.NewGameTerrain.Value = list[i].MainRoadOnly ? TerrainMode.MainRoadOnly : TerrainMode.Crossroads;
+            try { Choose(i >= 0 ? list[i].Source : null); }
+            catch (Exception e) { Plugin.Log.LogWarning("RevaMP landscape choice: " + e.Message); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Choose(object source) => TLDRevamp.Multiplayer.TerrainApi.Choose((TLDRevamp.Multiplayer.TerrainSource)source);
 
         /// Host: the Welcome to a joiner. The terrain of the world the host is in.
         private static void AfterWrite(object[] __args)
