@@ -51,6 +51,7 @@ namespace HeadUnit
 
         // NAV
         public string Scale = "";
+        public string Driven = "";             // whole km this game has been driven ("": not known)
         public int North;                        // degrees, where north points on the screen (0: up)
         public bool ZoomInMax, ZoomOutMax, NorthUp, Panned;
 
@@ -63,7 +64,7 @@ namespace HeadUnit
             Rows.Clear(); RowsTop = RowsCount = QueueCount = 0; Big = ClearArmed = false;
             Bar = ""; Typing = Cursor = Searching = IsLink = Update = ResultsShown = false;
             ToolsWhat = ToolsWhere = ToolsStatus = ""; ToolsDownloading = false;
-            Scale = ""; North = 0; ZoomInMax = ZoomOutMax = NorthUp = Panned = false;
+            Scale = Driven = ""; North = 0; ZoomInMax = ZoomOutMax = NorthUp = Panned = false;
         }
 
         /// Everything drawn, as one string: the canvas is drawn again only when it changes.
@@ -88,7 +89,7 @@ namespace HeadUnit
                 case View.Tools:
                     sb.Append('|').Append(ToolsWhat).Append('|').Append(ToolsWhere).Append('|').Append(ToolsStatus).Append(ToolsDownloading).Append(Progress.ToString("F2")); break;
                 case View.Nav:
-                    sb.Append('|').Append(Scale).Append(North).Append(ZoomInMax).Append(ZoomOutMax).Append(NorthUp).Append(Panned); break;
+                    sb.Append('|').Append(Scale).Append('|').Append(Driven).Append('|').Append(North).Append(ZoomInMax).Append(ZoomOutMax).Append(NorthUp).Append(Panned); break;
             }
             return sb.ToString();
         }
@@ -459,9 +460,16 @@ namespace HeadUnit
             TextButton(m, c, l, "zoom+", 712, 150, 72, 72, "+", 5, faint: m.ZoomInMax);
             TextButton(m, c, l, "zoom-", 712, 232, 72, 72, "-", 5, faint: m.ZoomOutMax);
             // how far ahead the map reaches
-            c.Icon(Crt.Glyph.Up, 748 - 11, 372, 2, Crt.Dim);
-            c.TextCentred(748, m.Scale.Length > 5 ? 402 : 396, m.Scale, m.Scale.Length > 5 ? 2 : 3, Crt.Full, 92);   // "100 KM" in the smaller size
+            c.Icon(Crt.Glyph.Up, 748 - 11, 318, 2, Crt.Dim);
+            c.TextCentred(748, m.Scale.Length > 5 ? 348 : 342, m.Scale, m.Scale.Length > 5 ? 2 : 3, Crt.Full, 92);   // "100 KM" in the smaller size
+            // how far this game has been driven (the game's own count, kept in the save)
+            if (m.Driven.Length == 0) return;
+            c.TextCentred(748, 392, "DRIVEN", 2, Crt.Dim, 98);
+            c.TextCentred(748, 412, DrivenText(m.Driven), 2, Crt.Full, 98);
         }
+
+        /// "12345 KM"; a six-digit count is as wide as the column on its own.
+        internal static string DrivenText(string km) => km.Length > 5 ? km : km + " KM";
 
         /// `s` in lines up to `w` px wide, at most `lines` of them.
         private static void Wrap(Crt c, int x, int y, int w, string s, int scale, byte v, int lines)
