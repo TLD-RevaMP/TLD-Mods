@@ -8,9 +8,19 @@ namespace CarTrailer
     internal class SwayDamper : MonoBehaviour
     {
         public float Strength;   // N·m per rad/s of swing
+        public static float FadeStartRoll = SwayMath.DefaultRollFadeStart, OffRoll = SwayMath.DefaultRollOff;
 
         private Rigidbody _rb;
         private attachgripscript _grip;
+
+        /// The roll of the trailer relative to the tow car, in degrees, around the car's forward axis.
+        static float RollDegrees(Quaternion carRot, Quaternion trailerRot)
+        {
+            var fwd = carRot * Vector3.forward;
+            var pC = Vector3.ProjectOnPlane(carRot * Vector3.up, fwd).normalized;
+            var pT = Vector3.ProjectOnPlane(trailerRot * Vector3.up, fwd).normalized;
+            return Vector3.SignedAngle(pC, pT, fwd);
+        }
 
         private void FixedUpdate()
         {
@@ -21,8 +31,16 @@ namespace CarTrailer
             if (ball == null || !ball.attached || ball.J == null) return;
             var car = ball.J.connectedBody;
             if (car == null || car.isKinematic) return;
-            float swing = Vector3.Dot(_rb.angularVelocity - car.angularVelocity, transform.up);
-            var torque = -Strength * swing * transform.up;
+            // yaw around the tow car's up axis only (the trailer's own up tilts with roll and pitch and fed roll
+            // torque back); and fade out when the trailer leans far over relative to the car
+            var up = car.transform.up;
+            if (up.sqrMagnitude < 1e-6f) return;
+            up.Normalize();
+            float roll = RollDegrees(car.rotation, transform.rotation);
+            float scale = SwayMath.RollScale(roll, FadeStartRoll, OffRoll);
+            if (scale <= 0f) return;
+            float swing = Vector3.Dot(_rb.angularVelocity - car.angularVelocity, up);
+            var torque = -Strength * scale * swing * up;
             _rb.AddTorque(torque);
             car.AddTorque(-torque);
         }

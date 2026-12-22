@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using HarmonyLib;
 
 namespace CarTrailer
 {
@@ -128,6 +129,7 @@ namespace CarTrailer
                     case "contacts": if (t.GetComponent<ContactLog>() == null) t.gameObject.AddComponent<ContactLog>(); ContactLog.Log.Clear(); break;
                     case "target": foreach (var w in t.wheels) { var s = w.suspensionSpring; s.targetPosition = v; w.suspensionSpring = s; } break;
                     case "travel": foreach (var w in t.wheels) w.suspensionDistance = v; break;
+                    case "mount": foreach (var w in t.wheels) { w.transform.position += t.transform.up * v; w.suspensionDistance += v; } break;   // the suspension's top up by v, its lowest point kept
                     case "slick":
                         var pm = new PhysicMaterial("CarTrailerUnderbody") { dynamicFriction = v, staticFriction = v, frictionCombine = PhysicMaterialCombine.Minimum };
                         foreach (var col in t.GetComponentsInChildren<Collider>()) if (!col.isTrigger && !(col is WheelCollider) && t.transform.InverseTransformPoint(col.bounds.center).y < 0.75f) col.sharedMaterial = pm;
@@ -468,5 +470,537 @@ namespace CarTrailer
             }
             return "no slot of " + car.name + " takes the drawbar";
         }
+
+        /// Cars near the nearest car trailer: local position, velocity, whether the bed area says it is inside, frozen or not.
+        public static string CarsNear()
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var td = t.GetComponent<CarTieDown>();
+            var rows = new List<string>();
+            foreach (var c in Object.FindObjectsOfType<carscript>())
+            {
+                if (c == null) continue;
+                var rb = c.GetComponent<Rigidbody>();
+                Vector3 p = rb != null ? rb.position : c.transform.position;
+                var lp = t.transform.InverseTransformPoint(p);
+                if (lp.magnitude > 15f) continue;
+                rows.Add(c.name + " local " + V(lp) + " v " + F((rb != null ? rb.velocity : Vector3.zero).magnitude)
+                    + " kin " + (rb != null && rb.isKinematic) + " area " + (td != null && td.InAreaForTest(c)) + " hb " + F(c.handbrake)
+                    + " lock " + c.whlocked);
+            }
+            return (td != null ? td.DebugInfo() : "no tie-down") + " | " + (rows.Count == 0 ? "no cars" : string.Join("; ", rows));
+        }
+
+        /// Moves the nearest car trailer's body by "x,y,z" (world axes, m) or a single upward distance: a test hook to
+        /// stretch the ball joint past RevaMP's CorrectGap without crashing the rig.
+        public static string Snap(string spec)
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var rb = t.GetComponent<Rigidbody>(); if (rb == null) return "no body";
+            Vector3 shift;
+            if (spec.Contains(","))
+            {
+                var a = spec.Split(',');
+                shift = new Vector3(P(a[0]), P(a[1]), P(a[2]));
+            }
+            else shift = t.transform.up * P(spec);
+            rb.position += shift;
+            rb.transform.position = rb.position;
+            UnityEngine.Physics.SyncTransforms();
+            return "snapped trailer by " + V(shift);
+        }
+
+        /// The nearest car trailer's global position and yaw, for spawning a test car behind its ramp.
+        public static string TrailerPos()
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var g = mainscript.GlobalFromUnityPos(t.transform.position);
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            return string.Format(c, "gx {0:F2} gz {1:F2} yaw {2:F2} y {3:F2}", g.x, g.z, t.transform.eulerAngles.y, t.transform.position.y);
+        }
+
+        /// The player's car in the nearest car trailer's space: position, speed, grounded wheels, on the bed or ramp.
+        public static string CarHere()
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var pl = mainscript.s != null ? mainscript.s.player : null;
+            var car = pl != null ? pl.Car : null; if (car == null) return "not in a car";
+            var lp = t.transform.InverseTransformPoint(car.transform.position);
+            int grounded = 0; var ws = car.GetComponentsInChildren<WheelCollider>(true);
+            foreach (var w in ws) if (w != null && w.enabled && w.isGrounded) grounded++;
+            int joints = 0; var trb = t.GetComponent<Rigidbody>();
+            foreach (var j in car.GetComponentsInChildren<Joint>(true)) if (j != null && j.connectedBody == trb) joints++;
+            int stored = 0; var m = t.GetComponentInChildren<mountStuff>(true);
+            if (m != null) foreach (var c in m.storedcars) if (c == car) stored++;
+            var eng = car.Engine; var inp = inputscript.i;
+            var trRb = t.GetComponent<Rigidbody>(); var crb = car.GetComponent<Rigidbody>();
+            float relv = crb != null && trRb != null ? (crb.velocity - trRb.GetPointVelocity(crb.worldCenterOfMass)).magnitude : 0f;
+            float ang = Quaternion.Angle(t.transform.rotation, car.transform.rotation);
+            return "car " + car.name + " local " + V(lp) + " speed " + F(car.speed) + " grounded " + grounded + "/" + ws.Length
+                 + " trav " + F(trRb != null ? trRb.velocity.magnitude : 0f) + " relv " + F(relv) + " angRel " + F(ang)
+                 + " wheelLocked " + car.whlocked + " hb " + F(car.handbrake) + " bhb " + car.BhandBrake + " jointsToTrailer " + joints + " stored " + stored
+                 + " eng " + (eng != null && eng.running) + " gear " + car.gear + " thr " + F(car.throttle) + " brk " + F(car.brake) + " rpm " + F(eng != null ? eng.rpm : 0f)
+                 + " in " + (inp != null ? F(inp.throttle) + "/" + F(inp.brake) + "/" + F(inp.handbrake) : "-")
+                 + " inArea " + (t.GetComponent<CarTieDown>() != null && t.GetComponent<CarTieDown>().InAreaForTest(car))
+                 + " onRamp " + (t.GetComponent<RampTraction>() != null ? t.GetComponent<RampTraction>().BoostedCount : -1);
+        }
+
+        /// Sets/reads the nearest car trailer's handbrake lever (utanfutoscript.Update brakes the wheels at state 1).
+        public static string TrailerBrake(string state)
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            if (t.brake == null) return "no handbrake lever";
+            if (!string.IsNullOrEmpty(state)) t.brake.currentTurnState = int.Parse(state, System.Globalization.CultureInfo.InvariantCulture);
+            return "brake state " + t.brake.currentTurnState;
+        }
+
+        /// Puts the player beside a car on/at the trailer (the frozen loaded car first, else a stored car), for sitting
+        /// in it or looking at it. `side` 1 = right, -1 = left, 0 = behind.
+        public static string NearLoaded(string side)
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            carscript car = null;
+            var td = t.GetComponent<CarTieDown>();
+            if (td != null) car = td.FirstFrozenCar;
+            if (car == null)
+            {
+                var m = t.GetComponentInChildren<mountStuff>(true);
+                if (m != null) foreach (var c in m.storedcars) if (c != null) { car = c; break; }
+            }
+            if (car == null)
+            {
+                float bd = float.MaxValue;
+                foreach (var c in Object.FindObjectsOfType<carscript>())
+                {
+                    if (c == null || c.transform.IsChildOf(t.transform)) continue;
+                    float d = (c.transform.position - t.transform.position).sqrMagnitude;
+                    if (d < bd) { bd = d; car = c; }
+                }
+            }
+            if (car == null) return "no car";
+            float s = P(string.IsNullOrEmpty(side) ? "1" : side);
+            Vector3 at = car.transform.position + car.transform.right * (2.2f * s) + Vector3.up * 1.0f;
+            if (UnityEngine.Physics.Raycast(at + Vector3.up * 3f, Vector3.down, out var hit, 10f, ~0, QueryTriggerInteraction.Ignore)) at = hit.point + Vector3.up * 0.1f;
+            mainscript.s.player.Teleport(at);
+            return "beside " + car.name;
+        }
+
+        /// Test driver: sets the game's input after inputscript.Update (a Harmony postfix): "throttle,steer,brake,
+        /// handbrake" (steer -1..1). Stops when the player leaves the car or StopDrive. `drive` alone reports.
+        public static string Drive(string spec)
+        {
+            var pl = mainscript.s != null ? mainscript.s.player : null;
+            if (pl == null || pl.Car == null || !pl.Car.isPlayerDriving) return "not driving a car";
+            if (string.IsNullOrEmpty(spec)) return ProbeDriver.Status();
+            var p = spec.Split(',');
+            ProbeDriver.On = true;
+            ProbeDriver.Throttle = p.Length > 0 ? P(p[0]) : 0f;
+            ProbeDriver.Steer = p.Length > 1 ? P(p[1]) : 0f;
+            ProbeDriver.Brake = p.Length > 2 ? P(p[2]) : 0f;
+            ProbeDriver.Handbrake = p.Length > 3 ? P(p[3]) : 0f;
+            return ProbeDriver.Status();
+        }
+
+        public static string StopDrive() { ProbeDriver.On = false; return "driver stopped"; }
+
+        /// The nearest car trailer's loaded-car tie-down state: frozen/kinematic, offset drift, ignore pairs, trailer
+        /// mass/COM, RevaMP proxy link and ramp traction count.
+        public static string TieDown()
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var td = t.GetComponent<CarTieDown>();
+            var rt = t.GetComponent<RampTraction>();
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            return (td != null ? td.Status() + " | " + td.MassStatus() : "no tie-down") + " | traction " + (rt != null ? rt.BoostedCount.ToString(c) : "-")
+                 + string.Format(c, " | ever frozen {0} released {1} proxy {2} saveRefroze {3} frozenNow {4} | revamp {5}",
+                     CarTieDown.FrozenEver, CarTieDown.ReleasedEver, CarTieDown.ProxyReleases, CarTieDown.SaveRefroze, CarTieDown.FrozenNow, RevampLink.Status());
+        }
+
+        static string PathOf(Transform root, Transform t)
+        {
+            if (t == null) return "null";
+            var parts = new List<string>();
+            for (var p = t; p != null && p != root; p = p.parent) parts.Add(p.name);
+            parts.Reverse();
+            return string.Join("/", parts);
+        }
+
+        static string BoxInTrailer(Transform tr, Bounds b, Transform src)
+        {
+            var min = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            var max = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                var lp = tr.InverseTransformPoint(src.TransformPoint(corner));
+                min = Vector3.Min(min, lp); max = Vector3.Max(max, lp);
+            }
+            return "min " + V(min) + " max " + V(max) + " size " + V(max - min);
+        }
+
+        static void SetRampState(Transform ramp, string spec)
+        {
+            if (string.IsNullOrEmpty(spec) || spec == "-") return;
+            var nums = spec.Split(',');
+            if (nums.Length >= 2)
+            {
+                float rx = P(nums[0]), ry = P(nums[1]);
+                foreach (var u in ramp.GetComponentsInChildren<usablescript>(true))
+                {
+                    u.FStart();
+                    u.Refresh(0f, rx, ry, 0);
+                }
+            }
+            else
+            {
+                int state = int.Parse(spec, System.Globalization.CultureInfo.InvariantCulture);
+                foreach (var u in ramp.GetComponentsInChildren<usablescript>(true))
+                {
+                    u.FStart();
+                    u.UpdTurnState(state, syncinmulti: false);
+                    u.UpdTurnButtons();
+                    if (u.turnButtons != null) foreach (var tb in u.turnButtons) { tb.SetTo(0f); if (tb.T != null) tb.T.position = tb.states[tb.state] != null ? tb.states[tb.state].position : tb.T.position; if (tb.T != null && tb.states[tb.state] != null) tb.T.rotation = tb.states[tb.state].rotation; }
+                }
+            }
+            UnityEngine.Physics.SyncTransforms();
+        }
+
+        /// The Brakas tailgate ramp of the nearest car trailer: its transforms, use script states, meshes and colliders in
+        /// the trailer's space; "ramp [state]" first puts every use script on it in that turn state (0 closed, 1 open).
+        public static string Ramp(string spec)
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var ramp = t.transform.Find("BrakasBed/RotRot");
+            if (ramp == null) return "no BrakasBed/RotRot";
+            var tr = t.transform; var s = new System.Text.StringBuilder();
+            SetRampState(ramp, spec);
+            s.Append("ramp ").Append(PathOf(tr, ramp)).Append(" at ").Append(V(tr.InverseTransformPoint(ramp.position))).Append(" rot ").Append(tr.InverseTransformDirection(ramp.rotation * Vector3.up).ToString("F2")).Append(" axes: up ").Append(V(tr.InverseTransformDirection(ramp.up))).Append(" fwd ").Append(V(tr.InverseTransformDirection(ramp.forward))).Append(" right ").Append(V(tr.InverseTransformDirection(ramp.right)));
+            var rotT = ramp.Find("Rot"); if (rotT == null) rotT = ramp;
+            Vector3 rampDir = rotT.forward.normalized;
+            float elev = Mathf.Asin(Mathf.Clamp(Vector3.Dot(rampDir, tr.up), -1f, 1f)) * Mathf.Rad2Deg;
+            float tipLen = 0f;
+            foreach (var bc in ramp.GetComponentsInChildren<BoxCollider>(true))
+            {
+                if (!bc.enabled || bc.size.z < 0.5f) continue;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = bc.center + Vector3.Scale(bc.size * 0.5f, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    float p = Vector3.Dot(bc.transform.TransformPoint(corner) - rotT.position, rampDir);
+                    if (p > tipLen) tipLen = p;
+                }
+            }
+            float GroundAt(Vector3 world)
+            {
+                Vector3 top = world + Vector3.up * 2f;
+                float best = float.MaxValue, y = float.NaN;
+                foreach (var h in UnityEngine.Physics.RaycastAll(top, Vector3.down, 10f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    if (h.collider == null) continue;
+                    if (h.collider.transform == tr || h.collider.transform.IsChildOf(tr)) continue;
+                    if (h.distance < best) { best = h.distance; y = h.point.y; }
+                }
+                return y;
+            }
+            Vector3 hingeW = rotT.position;
+            Vector3 tipW = hingeW + rampDir * tipLen;
+            float gyH = GroundAt(hingeW), gyT = GroundAt(tipW);
+            s.Append(" | rampDir ").Append(V(tr.InverseTransformDirection(rampDir))).Append(" elevation ").Append(F(elev)).Append(" deg, length ").Append(F(tipLen))
+             .Append(" m, hinge above ground ").Append(float.IsNaN(gyH) ? "?" : F(hingeW.y - gyH)).Append(" m, tip ").Append(V(tr.InverseTransformPoint(tipW)))
+             .Append(" tip above ground ").Append(float.IsNaN(gyT) ? "?" : F(tipW.y - gyT)).Append(" m");
+            foreach (var u in ramp.GetComponentsInChildren<usablescript>(true))
+            {
+                s.Append(" | usable ").Append(PathOf(tr, u.transform)).Append(" turnable ").Append(u.turnable).Append(" rotatable ").Append(u.rotateAble).Append(" slideable ").Append(u.slideAble).Append(" tune ").Append(u.tuneAble)
+                 .Append(" state ").Append(u.currentTurnState).Append("/").Append(u.maxTurnState).Append(" clamp ").Append(u.turnClampUpDown).Append(" anim ").Append(u.anim != null ? "yes" : "no")
+                 .Append(" TDoor ").Append(u.TDoor != null ? PathOf(tr, u.TDoor) : "null").Append(" start ").Append(u.TstartPos != null ? V(tr.InverseTransformPoint(u.TstartPos.position)) + " rot " + tr.InverseTransformDirection(u.TstartPos.rotation * Vector3.forward).ToString("F2") : "null")
+                 .Append(" end ").Append(u.TendPos != null ? V(tr.InverseTransformPoint(u.TendPos.position)) + " rot " + tr.InverseTransformDirection(u.TendPos.rotation * Vector3.forward).ToString("F2") : "null")
+                 .Append(" RT1 ").Append(u.RT1 != null ? PathOf(tr, u.RT1) : "null").Append(" RT2 ").Append(u.RT2 != null ? PathOf(tr, u.RT2) : "null").Append(" turnButtons ").Append(u.turnButtons != null ? u.turnButtons.Count : 0).Append(" turnInput ").Append(u.turnInput != null ? u.turnInput.Count : 0)
+                 .Append(" xRot ").Append(F(u.xRot)).Append(" yRot ").Append(F(u.yRot)).Append(" x ").Append(F(u.minX)).Append("..").Append(F(u.maxX)).Append(" y ").Append(F(u.minY)).Append("..").Append(F(u.maxY))
+                 .Append(" inv ").Append(u.invX).Append("/").Append(u.invY).Append(" R1 ").Append(F(u.R1X)).Append("/").Append(F(u.R1Y)).Append("/").Append(F(u.R1Z))
+                 .Append(" R2 ").Append(F(u.R2X)).Append("/").Append(F(u.R2Y)).Append("/").Append(F(u.R2Z))
+                 .Append(" map1 ").Append(u.Xto1X ? "X" : "").Append(u.Xto1Y ? "Y" : "").Append(u.Xto1Z ? "Z" : "").Append("/").Append(u.Yto1X ? "X" : "").Append(u.Yto1Y ? "Y" : "").Append(u.Yto1Z ? "Z" : "");
+                if (u.turnButtons != null)
+                    for (int i = 0; i < u.turnButtons.Count; i++)
+                    {
+                        var tb = u.turnButtons[i];
+                        s.Append(" [tb").Append(i).Append(" T ").Append(tb.T != null ? PathOf(tr, tb.T) + "@" + V(tr.InverseTransformPoint(tb.T.position)) + " rot " + tr.InverseTransformDirection(tb.T.rotation * Vector3.forward).ToString("F2") : "null")
+                         .Append(" state ").Append(tb.state).Append(" value ").Append(F(tb.value)).Append(" speed ").Append(F(tb.speed)).Append(" states ");
+                        if (tb.states != null) for (int k = 0; k < tb.states.Length; k++)
+                        {
+                            var st = tb.states[k];
+                            s.Append(k).Append(":").Append(st != null ? PathOf(tr, st) + "@" + V(tr.InverseTransformPoint(st.position)) + " rot " + tr.InverseTransformDirection(st.rotation * Vector3.forward).ToString("F2") : "null").Append(";");
+                        }
+                        s.Append("]");
+                    }
+            }
+            foreach (var mf in ramp.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf.sharedMesh == null) continue;
+                s.Append(" | mesh ").Append(mf.name).Append(" mat ").Append(mf.GetComponent<MeshRenderer>() != null && mf.GetComponent<MeshRenderer>().sharedMaterial != null ? mf.GetComponent<MeshRenderer>().sharedMaterial.name : "-")
+                 .Append(" bounds ").Append(BoxInTrailer(tr, mf.sharedMesh.bounds, mf.transform));
+            }
+            foreach (var c in ramp.GetComponentsInChildren<Collider>(true))
+            {
+                if (c.isTrigger) { s.Append(" | trigger ").Append(c.name); continue; }
+                Bounds b;
+                if (c is BoxCollider bc) b = new Bounds(bc.center, bc.size);
+                else if (c is MeshCollider mc && mc.sharedMesh != null) b = mc.sharedMesh.bounds;
+                else if (c is CapsuleCollider cc) b = new Bounds(cc.center, new Vector3(cc.radius * 2f, cc.height, cc.radius * 2f));
+                else if (c is SphereCollider sc) b = new Bounds(sc.center, Vector3.one * sc.radius * 2f);
+                else continue;
+                s.Append(" | col ").Append(c.name).Append(" ").Append(c.GetType().Name).Append(" mat ").Append(c.sharedMaterial != null ? c.sharedMaterial.name : "-")
+                 .Append(" ").Append(BoxInTrailer(tr, b, c.transform));
+            }
+            return s.ToString();
+        }
+
+        struct LocalBox { public string Path; public float MinZ, MaxZ, MinY, MaxY, MinX, MaxX; public bool Active; }
+
+        static LocalBox ExtentsIn(Transform frame, Bounds b, Transform owner, bool active)
+        {
+            var lb = new LocalBox { Path = "", Active = active, MinX = float.MaxValue, MaxX = float.MinValue, MinY = float.MaxValue, MaxY = float.MinValue, MinZ = float.MaxValue, MaxZ = float.MinValue };
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                var p = frame.InverseTransformPoint(owner.TransformPoint(corner));
+                if (p.x < lb.MinX) lb.MinX = p.x; if (p.x > lb.MaxX) lb.MaxX = p.x;
+                if (p.y < lb.MinY) lb.MinY = p.y; if (p.y > lb.MaxY) lb.MaxY = p.y;
+                if (p.z < lb.MinZ) lb.MinZ = p.z; if (p.z > lb.MaxZ) lb.MaxZ = p.z;
+            }
+            return lb;
+        }
+
+        static Bounds ColliderBounds(Collider c)
+        {
+            if (c is BoxCollider bc) return new Bounds(bc.center, bc.size);
+            if (c is MeshCollider mc && mc.sharedMesh != null) return mc.sharedMesh.bounds;
+            if (c is CapsuleCollider cc) return new Bounds(cc.center, new Vector3(cc.radius * 2f, cc.height, cc.radius * 2f));
+            if (c is SphereCollider sc) return new Bounds(sc.center, Vector3.one * sc.radius * 2f);
+            return new Bounds(c.bounds.center, c.bounds.size);
+        }
+
+        /// Full geometry audit of the ramp in the Rot frame: x = thickness/normal, y = width, z = length from hinge.
+        /// Prints every mesh and collider under Rot with local transform, mesh bounds and Rot-frame extents.
+        public static string RampGeom(string spec)
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var ramp = t.transform.Find("BrakasBed/RotRot");
+            if (ramp == null) return "no BrakasBed/RotRot";
+            SetRampState(ramp, spec);
+            var tr = t.transform; var rotT = ramp.Find("Rot"); if (rotT == null) rotT = ramp;
+            var s = new System.Text.StringBuilder();
+            s.Append("hingeT ").Append(V(tr.InverseTransformPoint(rotT.position)))
+             .Append(" rotLocal ").Append(rotT.localPosition.ToString("F3") + "/" + rotT.localEulerAngles.ToString("F1") + "/" + rotT.localScale.ToString("F2"))
+             .Append(" rotAxesT right ").Append(V(tr.InverseTransformDirection(rotT.right))).Append(" up ").Append(V(tr.InverseTransformDirection(rotT.up))).Append(" fwd ").Append(V(tr.InverseTransformDirection(rotT.forward)));
+            foreach (var u in ramp.GetComponentsInChildren<usablescript>(true))
+                s.Append(" | usable ").Append(PathOf(tr, u.transform)).Append(" y ").Append(F(u.minY)).Append("..").Append(F(u.maxY)).Append(" yRot ").Append(F(u.yRot));
+            var gs = ramp.GetComponentInChildren<RampGroundStop>(true);
+            if (gs != null) s.Append(" | groundStop maxY ").Append(F(gs.LimitDegrees)).Append(" used ").Append(gs.Applied).Append(" floor ").Append(F(gs.LimitDrop));
+            foreach (var mf in ramp.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                var mr = mf.GetComponent<MeshRenderer>();
+                Bounds b = mf.sharedMesh.bounds;
+                var lb = ExtentsIn(rotT, b, mf.transform, mr != null && mr.enabled);
+                lb.Path = PathOf(ramp, mf.transform);
+                s.Append(" | mesh ").Append(lb.Path).Append(" meshName=").Append(mf.sharedMesh.name)
+                 .Append(" active=").Append(mf.gameObject.activeInHierarchy).Append("/").Append(lb.Active)
+                 .Append(" lpos=").Append(mf.transform.localPosition.ToString("F3")).Append(" lrot=").Append(mf.transform.localEulerAngles.ToString("F1")).Append(" lscale=").Append(mf.transform.localScale.ToString("F2"))
+                 .Append(" mb=").Append(b.center.ToString("F3")).Append("+").Append(b.size.ToString("F3"))
+                 .Append(" rotBox x[").Append(F(lb.MinX)).Append(",").Append(F(lb.MaxX)).Append("] y[").Append(F(lb.MinY)).Append(",").Append(F(lb.MaxY)).Append("] z[").Append(F(lb.MinZ)).Append(",").Append(F(lb.MaxZ)).Append("]");
+                if (mf.name.IndexOf("trailer door", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    var vs = mf.sharedMesh.vertices; int center = 0; float midY = (lb.MinY + lb.MaxY) * 0.5f; float halfW = (lb.MaxY - lb.MinY) * 0.5f;
+                    foreach (var v in vs) { var p = rotT.InverseTransformPoint(mf.transform.TransformPoint(v)); if (Mathf.Abs(p.y) < halfW * 0.35f) center++; }
+                    s.Append(" verts=").Append(vs.Length).Append(" centerFrac=").Append(F(halfW > 0.001f ? (float)center / vs.Length : 0f));
+                }
+            }
+            foreach (var c in ramp.GetComponentsInChildren<Collider>(true))
+            {
+                if (c.isTrigger) { s.Append(" | trigger ").Append(PathOf(ramp, c.transform)); continue; }
+                var lb = ExtentsIn(rotT, ColliderBounds(c), c.transform, c.enabled);
+                lb.Path = PathOf(ramp, c.transform);
+                s.Append(" | col ").Append(lb.Path).Append(" ").Append(c.GetType().Name).Append(" enabled=").Append(lb.Active).Append("/").Append(c.gameObject.activeInHierarchy)
+                 .Append(" lpos=").Append(c.transform.localPosition.ToString("F3")).Append(" lrot=").Append(c.transform.localEulerAngles.ToString("F1")).Append(" lscale=").Append(c.transform.localScale.ToString("F2"));
+                if (c is BoxCollider bc) s.Append(" bc=").Append(bc.center.ToString("F3")).Append("+").Append(bc.size.ToString("F3"));
+                s.Append(" rotBox x[").Append(F(lb.MinX)).Append(",").Append(F(lb.MaxX)).Append("] y[").Append(F(lb.MinY)).Append(",").Append(F(lb.MaxY)).Append("] z[").Append(F(lb.MinZ)).Append(",").Append(F(lb.MaxZ)).Append("]");
+            }
+            foreach (var r in new[] { "tail light frame", "tail light trailer", "index trailer rear" })
+            {
+                var mf = FindDeep(ramp, r);
+                if (mf == null) continue;
+                var p = rotT.InverseTransformPoint(mf.position);
+                string box = "";
+                var lmf = mf.GetComponent<MeshFilter>();
+                if (lmf != null && lmf.sharedMesh != null) { var lb = ExtentsIn(rotT, lmf.sharedMesh.bounds, lmf.transform, true); box = " box x[" + F(lb.MinX) + "," + F(lb.MaxX) + "] y[" + F(lb.MinY) + "," + F(lb.MaxY) + "] z[" + F(lb.MinZ) + "," + F(lb.MaxZ) + "]"; }
+                s.Append(" | lamp ").Append(r).Append(" rotLocal=").Append(V(p)).Append(" lpos=").Append(mf.localPosition.ToString("F3")).Append(" lrot=").Append(mf.localEulerAngles.ToString("F1")).Append(box);
+            }
+            return s.ToString();
+        }
+
+        static Transform FindDeep(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            foreach (Transform c in t) { var f = FindDeep(c, name); if (f != null) return f; }
+            return null;
+        }
+
+        /// Checks the ramp's visible door bounds against the driving collider in the Rot frame, and that the tail
+        /// lamps sit on the visible door. "RampCheck" (current state) or "RampCheck 0"/"RampCheck 1".
+        public static string RampCheck(string spec)
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var ramp = t.transform.Find("BrakasBed/RotRot");
+            if (ramp == null) return "no BrakasBed/RotRot";
+            SetRampState(ramp, spec);
+            var rotT = ramp.Find("Rot"); if (rotT == null) rotT = ramp;
+            float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
+            int meshes = 0;
+            foreach (var mf in ramp.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                var mr = mf.GetComponent<MeshRenderer>();
+                if (mr == null || !mr.enabled || !mf.gameObject.activeInHierarchy) continue;
+                string n = mf.sharedMesh.name + " " + mf.name;
+                if (n.IndexOf("tail light", System.StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("index trailer", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                Bounds b = mf.sharedMesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    var p = rotT.InverseTransformPoint(mf.transform.TransformPoint(corner));
+                    if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+                    if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+                    if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+                }
+                meshes++;
+            }
+            float cMinX = float.MaxValue, cMaxX = float.MinValue, cMinY = float.MaxValue, cMaxY = float.MinValue, cMinZ = float.MaxValue, cMaxZ = float.MinValue;
+            Collider main = null;
+            foreach (var c in ramp.GetComponentsInChildren<Collider>(true))
+            {
+                if (!c.enabled || c.isTrigger || !c.gameObject.activeInHierarchy) continue;
+                if (!(c is BoxCollider bc) || bc.size.z < 0.5f) continue;
+                if (c.GetComponent<usablescript>() != null) main = c;
+                if (c.GetComponent<usablescript>() == null) continue;   // side rails / latches: check the driving collider
+                for (int i = 0; i < 8; i++)
+                {
+                    var cc = bc.center + Vector3.Scale(bc.size * 0.5f, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    var p = rotT.InverseTransformPoint(c.transform.TransformPoint(cc));
+                    if (p.x < cMinX) cMinX = p.x; if (p.x > cMaxX) cMaxX = p.x;
+                    if (p.y < cMinY) cMinY = p.y; if (p.y > cMaxY) cMaxY = p.y;
+                    if (p.z < cMinZ) cMinZ = p.z; if (p.z > cMaxZ) cMaxZ = p.z;
+                }
+            }
+            if (main == null || meshes == 0) return "FAIL no ramp collider or visual";
+            float tol = 0.05f;
+            bool lenOk = Mathf.Abs(minZ - cMinZ) <= tol && Mathf.Abs(maxZ - cMaxZ) <= tol;
+            bool widOk = Mathf.Abs(minY - cMinY) <= tol && Mathf.Abs(maxY - cMaxY) <= tol;
+            bool thkOk = Mathf.Abs(minX - cMinX) <= tol && Mathf.Abs(maxX - cMaxX) <= tol;
+            // lamps: their mesh must sit flush on the visible door's rear/tail face (+x side in closed Rot frame)
+            bool lampOk = true; var lampRows = new List<string>();
+            foreach (var n in new[] { "tail light frame", "tail light trailer", "index trailer rear" })
+            {
+                var l = FindDeep(ramp, n); if (l == null) continue;
+                var lmf = l.GetComponent<MeshFilter>(); if (lmf == null || lmf.sharedMesh == null) continue;
+                Bounds lb = lmf.sharedMesh.bounds;
+                float lMinX = float.MaxValue, lMaxX = float.MinValue, lMinY = float.MaxValue, lMaxY = float.MinValue, lMinZ = float.MaxValue, lMaxZ = float.MinValue;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = lb.center + Vector3.Scale(lb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    var p = rotT.InverseTransformPoint(lmf.transform.TransformPoint(corner));
+                    if (p.x < lMinX) lMinX = p.x; if (p.x > lMaxX) lMaxX = p.x;
+                    if (p.y < lMinY) lMinY = p.y; if (p.y > lMaxY) lMaxY = p.y;
+                    if (p.z < lMinZ) lMinZ = p.z; if (p.z > lMaxZ) lMaxZ = p.z;
+                }
+                bool on = lMinX >= maxX - 0.06f && lMinX <= maxX + 0.05f
+                       && lMinY >= minY - 0.05f && lMaxY <= maxY + 0.05f
+                       && lMinZ >= minZ - 0.05f && lMaxZ <= maxZ + 0.05f;
+                if (!on) lampOk = false;
+                lampRows.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}(x[{1:F3},{2:F3}] y[{3:F3},{4:F3}] z[{5:F3},{6:F3}])", n, lMinX, lMaxX, lMinY, lMaxY, lMinZ, lMaxZ));
+            }
+            bool ok = lenOk && widOk && thkOk && lampOk;
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            return string.Format(ci, "{0} visual x[{1:F3},{2:F3}] y[{3:F3},{4:F3}] z[{5:F3},{6:F3}] col x[{7:F3},{8:F3}] y[{9:F3},{10:F3}] z[{11:F3},{12:F3}] len {13:F3}/{14:F3} wid {15:F3}/{16:F3} thk {17:F3}/{18:F3} meshes {19} lamps {20}{21}",
+                ok ? "PASS" : "FAIL", minX, maxX, minY, maxY, minZ, maxZ, cMinX, cMaxX, cMinY, cMaxY, cMinZ, cMaxZ,
+                maxZ - minZ, cMaxZ - cMinZ, maxY - minY, cMaxY - cMinY, maxX - minX, cMaxX - cMinX, meshes,
+                string.Join(",", lampRows), ok ? "" : " [" + (lenOk ? "" : "length ") + (widOk ? "" : "width ") + (thkOk ? "" : "thickness ") + (lampOk ? "" : "lamps") + "]");
+        }
+
+        /// Places the player camera at a trailer-local point looking at a trailer-local target (for screenshots):
+        /// "x,y,z,tx,ty,tz" (or 3 numbers: stand on the ground under that x,z, look at the trailer origin).
+        public static string View(string spec)
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var a = spec.Split(',');
+            if (a.Length < 3) return "bad view";
+            var tr = t.transform; var pl = mainscript.s.player;
+            Vector3 feetLocal = new Vector3(P(a[0]), P(a[1]), P(a[2]));
+            Vector3 targetLocal = a.Length >= 6 ? new Vector3(P(a[3]), P(a[4]), P(a[5])) : new Vector3(0f, 0.4f, -2.0f);
+            Vector3 feetW = tr.TransformPoint(feetLocal);
+            if (feetLocal.y <= 0.01f || a.Length < 6)
+            {
+                var top = feetW + Vector3.up * 3f;
+                foreach (var h in UnityEngine.Physics.RaycastAll(top, Vector3.down, 12f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    if (h.collider == null) continue;
+                    if (h.collider.transform == tr || h.collider.transform.IsChildOf(tr)) continue;
+                    feetW = h.point + Vector3.up * 0.05f; break;
+                }
+            }
+            pl.Teleport(feetW);
+            LookAt(pl, tr.TransformPoint(targetLocal));
+            return "view from " + V(feetLocal) + " at " + V(targetLocal);
+        }
+
+        /// Test hook: tilts/lifts the nearest car trailer to test the ramp ground stop on a pitched trailer / uneven
+        /// ground. "pitchDeg,rollDeg,liftM" (pitch + = nose down, rear/hinge up), "off" restores physics.
+        public static string Pose(string spec)
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            var rb = t.GetComponent<Rigidbody>(); if (rb == null) return "no body";
+            if (spec == "off")
+            {
+                rb.isKinematic = false; rb.WakeUp();
+                return "pose physics on";
+            }
+            var a = spec.Split(',');
+            float pitch = a.Length > 0 ? P(a[0]) : 0f;
+            float roll = a.Length > 1 ? P(a[1]) : 0f;
+            float lift = a.Length > 2 ? P(a[2]) : 0f;
+            var tr = t.transform;
+            rb.isKinematic = true;
+            Quaternion q = Quaternion.AngleAxis(pitch, tr.right) * Quaternion.AngleAxis(roll, tr.forward) * tr.rotation;
+            Vector3 pos = tr.position + Vector3.up * lift;
+            rb.position = pos; rb.rotation = q;
+            tr.position = pos; tr.rotation = q;
+            rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero;
+            UnityEngine.Physics.SyncTransforms();
+            foreach (var gs in t.GetComponentsInChildren<RampGroundStop>(true)) gs.RefreshNow();
+            return "pose pitch " + F(pitch) + " roll " + F(roll) + " lift " + F(lift) + " at " + V(tr.position);
+        }
+    }
+
+    internal static class ProbeDriver
+    {
+        public static bool On;
+        public static float Throttle, Steer, Brake, Handbrake;
+        public static string Status() => "driver " + (On ? "on" : "off") + " throttle " + Throttle.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " steer " + Steer.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " brake " + Brake.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+        internal static void Apply(inputscript input)
+        {
+            if (!On) return;
+            var pl = mainscript.s != null ? mainscript.s.player : null;
+            var car = pl != null ? pl.Car : null;
+            if (pl == null || car == null || !car.isPlayerDriving || !pl.Bsitting || input == null) { On = false; return; }
+            // a loaded car is placed with its handbrake set; let the test driver release it like a player
+            if (Handbrake > 0.5f) { car.BhandBrake = true; car.handbrake = 1f; }
+            else { car.BhandBrake = false; car.handbrake = 0f; }
+            input.throttle = Throttle; input.steer = Steer; input.brake = Brake; input.handbrake = Handbrake; input.clutch = 0f;
+            input.recenter = true;
+        }
+    }
+
+    [HarmonyPatch(typeof(inputscript), "Update")]
+    internal static class ProbeDrivePatch
+    {
+        private static void Postfix(inputscript __instance) { try { ProbeDriver.Apply(__instance); } catch { } }
     }
 }

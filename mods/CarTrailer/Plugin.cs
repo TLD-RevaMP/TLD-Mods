@@ -20,7 +20,7 @@ namespace CarTrailer
     [HarmonyPatch]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Version = "0.1.3";
+        public const string Version = "0.2.0";
         public const int ItemId = 9200;          // far above the game's own ids; never renumber (saves store it)
         public const int FullItemId = 9201;      // the same with its wheels on: what spawns; saves as ItemId
         public const int LootWeight = 8;         // against 100 for each of the game's two trailers
@@ -42,10 +42,15 @@ namespace CarTrailer
         // it rides higher on them (the game's: 0.5 of 0.3 m): the Brakas's frame under the bed and its tail caught the
         // road on bumps at speed, and its underside slides instead of gripping when it does touch
         public static readonly float SpringTarget = 0.3f, SpringTravel = 0.35f, UnderbodyFriction = 0.05f;
+        // a wheel's top at full compression stays this far under the bed's floor (LoadSprings.KeepUnderFloor), and a fully
+        // drooped wheel hangs this much lower than the game trailer's did (the travel the lower mount took, given back)
+        public static readonly float TopUnderFloor = 0.06f, DroopExtra = 0.06f;
         public static readonly float SwayDamping = 8000f;   // N·m per rad/s of swing against the car (SwayDamper)
+        public static readonly float GripFriction = 1.5f;   // PhysicMaterial friction of the bed and ramp driving surfaces
         public static readonly float HitchedWeightAhead = 0.9f;   // the centre of mass ahead of the axles' middle when hitched: ~12% on the hitch
 
         internal static ManualLogSource Log;
+        internal static Harmony Harmony;
         private static GameObject _holder, _prefab, _full;
         internal static bool LegacyForTest;   // tests: loads as before the empty trailer (Probe.Legacy)
         internal static int HolderChildren => _holder != null ? _holder.transform.childCount : -1;
@@ -53,7 +58,8 @@ namespace CarTrailer
         private void Awake()
         {
             Log = Logger;
-            new Harmony("tldrevamp.cartrailer").PatchAll(typeof(Plugin).Assembly);
+            Harmony = new Harmony("tldrevamp.cartrailer");
+            Harmony.PatchAll(typeof(Plugin).Assembly);
         }
 
         [HarmonyPatch(typeof(itemdatabase), "Awake")]
@@ -141,11 +147,13 @@ namespace CarTrailer
             var back = BrakasBed.CopyRegion(brakas, region, shift, bedHolder, ramp);
             // the ramp, hinged as on the Brakas: the object with its use script (the trailer's save record keeps its state)
             int usables = 0;
+            string rampReport = "no ramp";
             if (ramp != null)
             {
                 var rc = BrakasBed.CopyWhole(brakas, ramp, shift, bedHolder);
                 if (save.usables == null) save.usables = new List<usablescript>();
                 foreach (var u in rc.GetComponentsInChildren<usablescript>(true)) { save.usables.Add(u); usables++; }
+                rampReport = RampBuilder.Extend(rc, root);
             }
             float bedFront = BedFront + shiftV.z, bedRear = BedRear + shiftV.z;
 
@@ -249,6 +257,9 @@ namespace CarTrailer
                 var sp = w.suspensionSpring; sp.spring = Spring; sp.damper = Damper; sp.targetPosition = SpringTarget; w.suspensionSpring = sp;
                 w.suspensionDistance = SpringTravel;
             }
+            var springs = prefab.AddComponent<LoadSprings>();
+            springs.FloorY = floorY;
+            springs.KeepUnderFloor(root);
 
             // 6. the car area: the Brakas's, where its bed went (a trunk area that doesn't lock: it lists the car and,
             //    with the car's handbrake on, locks its wheels, as on the Brakas)
@@ -289,8 +300,17 @@ namespace CarTrailer
             int slid = 0;
             foreach (var c in prefab.GetComponentsInChildren<Collider>(true))
                 if (!c.isTrigger && !(c is WheelCollider) && c.GetComponentInParent<attachablescript>() == null && Top(c, root) < floorY - 0.08f) { c.sharedMaterial = slick; slid++; }
+            // the driving surfaces (bed tracks and rails, the tailgate ramp): high friction so a car's wheels find grip
+            // driving up the ramp and onto the bed; RampTraction adds a temporary wheel stiffness boost on top
+            var gripMat = new PhysicMaterial("CarTrailerGrip") { dynamicFriction = GripFriction, staticFriction = GripFriction, frictionCombine = PhysicMaterialCombine.Maximum };
+            int grippy = 0;
+            foreach (var c in prefab.GetComponentsInChildren<Collider>(true))
+                if (!c.isTrigger && !(c is WheelCollider) && c.GetComponentInParent<attachablescript>() == null && c.sharedMaterial != slick && Top(c, root) >= floorY - 0.08f) { c.sharedMaterial = gripMat; grippy++; }
 
             prefab.AddComponent<SwayDamper>().Strength = SwayDamping;
+            prefab.AddComponent<RampTraction>();
+            var tieDown = prefab.AddComponent<CarTieDown>();
+            tieDown.Mount = mount;
 
             // the weight: the game's mass script sets the body's mass from its own and its parts' (a mass set on the
             // body alone was undone at once)
@@ -299,7 +319,7 @@ namespace CarTrailer
             else Log.LogWarning("the game's trailer has no mass script: the car trailer is as light as the game's");
             Log.LogInfo($"car trailer ({name}): bed z {bedRear:F2}..{bedFront:F2} floor {floorY:F2}, axles {string.Join("/", brakasAxles.ConvertAll(z => (z + shiftV.z).ToString("F2")))}, coupler z {ballZ:F2}, wheels {trailer.wheels.Count}, {slid} underside colliders, "
                 + $"Brakas bed: {back.Whole} meshes, {back.Cut} cut ({back.CutTris} triangles), {back.Colliders} colliders, ramp {(ramp != null ? usables + " use script(s)" : "not found")}, handbrake {(trailer.brake != null ? "yes, force " + trailer.brakeForce : "no")}"
-                + (back.Skipped.Count > 0 ? ", skipped " + string.Join(", ", back.Skipped) : ""));
+                + $", grip colliders {grippy}, {rampReport}" + (back.Skipped.Count > 0 ? ", skipped " + string.Join(", ", back.Skipped) : ""));
             return prefab;
         }
 
