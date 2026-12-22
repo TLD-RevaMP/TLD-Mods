@@ -22,7 +22,7 @@ namespace HeadUnit
 
         // RADIO
         public bool RadioOn, Am;
-        public string Freq = "", Unit = "MHZ", Station = "";
+        public string Freq = "", Unit = "MHZ", Station = "", NowPlaying = "";
         public int Volume;                       // 0 to 10
         public readonly List<Row> Stations = new List<Row>();
         public int StationsTop, StationsCount;
@@ -52,18 +52,18 @@ namespace HeadUnit
         // NAV
         public string Scale = "";
         public int North;                        // degrees, where north points on the screen (0: up)
-        public bool ZoomInMax, ZoomOutMax;
+        public bool ZoomInMax, ZoomOutMax, NorthUp, Panned;
 
         public void Reset()
         {
             Screen = View.Off; Brand = ""; Tab = 0; Aimed = Pressed = Banner = null;
-            RadioOn = Am = false; Freq = Station = ""; Unit = "MHZ"; Volume = 0; Stations.Clear(); StationsTop = StationsCount = 0;
+            RadioOn = Am = false; Freq = Station = NowPlaying = ""; Unit = "MHZ"; Volume = 0; Stations.Clear(); StationsTop = StationsCount = 0;
             Title = ""; Track = "--/--"; Time = "--:--"; Playing = QueueEmpty = NeedsTools = CanTv = false; VideoVolume = 0;
             Pane = Window.Picture; Problem = ""; Progress = -1f; ProgressLabel = "LOADING";
             Rows.Clear(); RowsTop = RowsCount = QueueCount = 0; Big = ClearArmed = false;
             Bar = ""; Typing = Cursor = Searching = IsLink = Update = ResultsShown = false;
             ToolsWhat = ToolsWhere = ToolsStatus = ""; ToolsDownloading = false;
-            Scale = ""; North = 0; ZoomInMax = ZoomOutMax = false;
+            Scale = ""; North = 0; ZoomInMax = ZoomOutMax = NorthUp = Panned = false;
         }
 
         /// Everything drawn, as one string: the canvas is drawn again only when it changes.
@@ -75,7 +75,7 @@ namespace HeadUnit
             switch (Screen)
             {
                 case View.Radio:
-                    sb.Append('|').Append(RadioOn).Append(Am).Append(Freq).Append(Unit).Append(Station).Append(Volume).Append('/').Append(StationsTop).Append('/').Append(StationsCount);
+                    sb.Append('|').Append(RadioOn).Append(Am).Append(Freq).Append(Unit).Append(Station).Append('|').Append(NowPlaying).Append('|').Append(Volume).Append('/').Append(StationsTop).Append('/').Append(StationsCount);
                     Rows_(sb, Stations); break;
                 case View.Media:
                     sb.Append('|').Append(Title).Append('|').Append(Track).Append(Time).Append(Playing).Append(QueueEmpty).Append(NeedsTools).Append(CanTv).Append(VideoVolume)
@@ -88,7 +88,7 @@ namespace HeadUnit
                 case View.Tools:
                     sb.Append('|').Append(ToolsWhat).Append('|').Append(ToolsWhere).Append('|').Append(ToolsStatus).Append(ToolsDownloading).Append(Progress.ToString("F2")); break;
                 case View.Nav:
-                    sb.Append('|').Append(Scale).Append(North).Append(ZoomInMax).Append(ZoomOutMax); break;
+                    sb.Append('|').Append(Scale).Append(North).Append(ZoomInMax).Append(ZoomOutMax).Append(NorthUp).Append(Panned); break;
             }
             return sb.ToString();
         }
@@ -294,6 +294,8 @@ namespace HeadUnit
             int fw = c.Text(112, top, m.Freq, scale, lit, room);
             c.Text(112 + fw + 10, top + 7 * scale - 21, m.Unit, 3, m.RadioOn ? Crt.Dim : Crt.Faint);
             if (m.RadioOn) c.Text(112, 196, m.Station, 3, Crt.Full, 300);
+            // what plays on a Homebrew Radio station (its song or stream title), small under the name
+            if (m.RadioOn && !string.IsNullOrEmpty(m.NowPlaying)) c.Text(112, 230, m.NowPlaying, 2, Crt.Dim, 300);
 
             IconButton(m, c, l, "seek-", 112, 264, 145, 72, Crt.Glyph.SeekDown, 3);
             IconButton(m, c, l, "seek+", 267, 264, 145, 72, Crt.Glyph.SeekUp, 3);
@@ -449,11 +451,16 @@ namespace HeadUnit
             c.Line(nx - dx * 22, ny - dy * 22, nx, ny, Crt.Dim, 2);
             c.Line(nx, ny, nx + dx * 26, ny + dy * 26, Crt.Full, 4);
             c.Text(716, 20, "N", 2, Crt.Dim);
+            // the compass is a button: north up / heading up, and back to the car (asked for 2026-12-20)
+            l.Buttons.Add(new Area("compass", 712, 16, 72, 72));
+            c.TextCentred(748, 96, m.Panned ? "TO CAR" : m.NorthUp ? "N UP" : "AHEAD", 2, m.Panned ? Crt.Full : Crt.Dim, 92);
+            // the map: held and dragged, it moves under the crosshair
+            l.Buttons.Add(new Area("map", 98, 0, 602, Crt.H));
             TextButton(m, c, l, "zoom+", 712, 150, 72, 72, "+", 5, faint: m.ZoomInMax);
             TextButton(m, c, l, "zoom-", 712, 232, 72, 72, "-", 5, faint: m.ZoomOutMax);
             // how far ahead the map reaches
             c.Icon(Crt.Glyph.Up, 748 - 11, 372, 2, Crt.Dim);
-            c.TextCentred(748, 396, m.Scale, 3, Crt.Full, 92);
+            c.TextCentred(748, m.Scale.Length > 5 ? 402 : 396, m.Scale, m.Scale.Length > 5 ? 2 : 3, Crt.Full, 92);   // "100 KM" in the smaller size
         }
 
         /// `s` in lines up to `w` px wide, at most `lines` of them.

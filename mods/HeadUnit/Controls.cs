@@ -13,8 +13,15 @@ namespace HeadUnit
         /// The unit in the car the local player sits in, or null.
         public static UnitBehaviour Mine;
 
+        /// For the input probe: the mouse as the game reads it, summed per frame (its axes), and the frames the left
+        /// button was down.
+        public static float MouseX, MouseY;
+        public static int ButtonFrames, Frames;
+
         public static void Tick()
         {
+            Frames++;
+            try { MouseX += Input.GetAxisRaw("Mouse X"); MouseY += Input.GetAxisRaw("Mouse Y"); if (Input.GetMouseButton(0)) ButtonFrames++; } catch { }
             bool menu = false;
             try { menu = mainscript.s != null && (mainscript.s.SomeMenuOpen() || mainscript.s.pauseMenuOpen); } catch { }
             Touch.Tick(!menu);   // no presses through the pause menu

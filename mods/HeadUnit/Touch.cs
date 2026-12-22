@@ -47,6 +47,10 @@ namespace HeadUnit
         /// The mouse wheel this frame while the crosshair is on a unit's buttons (+1 up, -1 down; 0: none).
         public static int Wheel;
         public static Button LookedButton;
+        /// Where on the looked-at screen the crosshair is (canvas pixels, y down), and the left button held this frame.
+        public static Vector2 LookedCanvas;
+        public static float LookedDist;
+        public static bool Held;
         /// The button clicked last on this screen, and when: drawn inverse for a moment.
         public string PressedId;
         public float PressedAt = -10f;
@@ -224,7 +228,12 @@ namespace HeadUnit
                 if (Mathf.Abs(p.x) > t.W * 0.5f || Mathf.Abs(p.y) > t.H * 0.5f) { miss = $"off the screen at {p.x:F3}, {p.y:F3} ({d:F2} m)"; continue; }
                 miss = $"on the screen at {p.x:F3}, {p.y:F3}, between buttons";
                 foreach (var b in t._buttons)
-                    if (b.Area.Contains(new Vector2(p.x, p.y))) { Looked = t; LookedButton = b; best = d; break; }
+                    if (b.Area.Contains(new Vector2(p.x, p.y)))
+                    {
+                        Looked = t; LookedButton = b; best = d; LookedDist = d;
+                        LookedCanvas = new Vector2((p.x / t.W + 0.5f) * Crt.W, (0.5f - p.y / t.H) * Crt.H);
+                        break;
+                    }
             }
             if (LookedButton == null) { Miss = miss; return; }
             // something solid between the eye and the screen (a wall): not pressable. The unit's own car doesn't count:
@@ -250,14 +259,14 @@ namespace HeadUnit
         /// What the crosshair is on, and a click on it. Called once a frame (Controls).
         public static void Tick(bool canClick)
         {
-            Looked = null; LookedButton = null; Wheel = 0;
+            Looked = null; LookedButton = null; Wheel = 0; Held = false;
             // the player's own camera: the game tags none as MainCamera (Camera.main is null, so no press ever landed)
             var pl = mainscript.s != null ? mainscript.s.player : null;
             var cam = pl != null && pl.Cam != null ? pl.Cam : Camera.main;
             if (cam == null) return;
             Find(cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f)));
             if (LookedButton == null) return;
-            if (canClick) { float w = Input.mouseScrollDelta.y; Wheel = w > 0.01f ? 1 : w < -0.01f ? -1 : 0; }
+            if (canClick) { float w = Input.mouseScrollDelta.y; Wheel = w > 0.01f ? 1 : w < -0.01f ? -1 : 0; Held = Input.GetMouseButton(0); }
             if (canClick && Input.GetMouseButtonDown(0))
             {
                 Looked.PressedId = LookedButton.Id; Looked.PressedAt = Time.realtimeSinceStartup;

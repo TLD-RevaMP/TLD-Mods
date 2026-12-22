@@ -6,11 +6,29 @@ In the game: rare loot in a few models, each fitting only some cars. The game's 
 touch screen (look at a box and click, as with the game's knobs) is drawn as an old monochrome CRT: one phosphor colour
 per model (the DH-1 ice blue, the DH-2 Wide green, the RX Pro amber), one blocky font, a box around everything that can
 be touched, inverse for what is on, a dither under the crosshair; the video in its own colours. It has three tabs down the driver's side: the radio,
-YouTube with a queue, and navigation (a map of the roads around the car and the road ahead). A unit can also be glued
+YouTube with a queue, and navigation (a map of the roads around the car and the road ahead, from 60 m out to 100 km). A unit can also be glued
 anywhere in the car, like any item. In a session, everyone in or near the car sees the same video at the same moment,
 and the same screen: whoever switches to RADIO, MEDIA or NAV, zooms the map, or opens + ADD, types in its bar,
 searches or pages the results does it for everyone (the radio itself is shared by the game). What a player is in the
 middle of stays their own: the queue list, FULL, BIG.
+
+With [Homebrew Radio](../HomebrewRadio) installed, its stations are on the unit's dial too: SEEK stops at them, and
+the radio screen names the station and shows what plays (`Road Tunes: Artist - Title`).
+
+The map:
+
+- **Zooms from 60 m to 100 km.** Up to 10 km it draws the roads the game holds around the car. The 25, 50 and
+  100 km zooms come from TLD RevaMP's road atlas (mod API 9), which works the world's roads out from the seed without
+  loading them. They show the main road and the side roads that lead back to it somewhere else (shortcuts and loops),
+  in a band of about 25 km either side of the main road. Without the atlas (an older RevaMP, or none) the zoom ends at
+  10 km.
+- **The compass is a button.** It switches between heading up and north up, and brings a dragged map back to the car
+  (it reads AHEAD, N UP or TO CAR).
+- **Drag the map.** Hold the mouse button with the crosshair on the map and move the mouse: the map moves, the head
+  doesn't. Let go and the look is yours again.
+- **Route numbers.** With [Road Signs](../RoadSigns) installed, the map shows the route numbers its signs show: 1 on
+  the main road, each side road's number near where it leaves, and at the far zooms on the roads that lead back. In a
+  session every player sees the same numbers (the host's).
 
 ## What it shows
 
@@ -50,7 +68,11 @@ middle of stays their own: the queue list, FULL, BIG.
 | `Ytdlp.cs` | Fetches yt-dlp (and optionally ffmpeg and Deno) and downloads each video to a temporary file that is deleted once nothing plays it |
 | `Spotify.cs` | Turns a Spotify playlist, album or song link into YouTube Music searches (nothing plays from Spotify) |
 | `Nav.cs`, `MapView.cs` | Navigation: providers for things on the road ahead, and the map |
-| `Stations.cs` | Names for the game's radio stations |
+| `MapView.Atlas.cs`, `MapLoops.cs` | The far zooms: the road atlas's roads along the main road, and which side roads lead back to it (no Unity) |
+| `MapView.Numbers.cs` | Route numbers from Road Signs, read by reflection (it need not be installed) |
+| `MapLook.cs` | Holds the player's look still while the map is dragged |
+| `Stations.cs` | Names for the game's radio stations, and Homebrew Radio's merged in |
+| `HomebrewLink.cs` | Homebrew Radio's stations and what plays, read through its `Api` class by reflection (it need not be installed) |
 | `Glue.cs` | A unit glued anywhere: only the screen shows |
 | `YouTubeCheck.cs` | Tells YouTube refusing this connection apart from an old yt-dlp (no Unity) |
 | `Probe.cs` | Checks for `tools/headunit.py`, called through RevaMP's debug bridge |

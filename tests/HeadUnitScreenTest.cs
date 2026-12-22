@@ -19,6 +19,10 @@ static class HeadUnitScreenTest
         Directory.CreateDirectory(Out);
         Font();
         foreach (var (name, m) in Samples()) Shot(name, m);
+        // the screen is drawn again when only what plays changes (a new song on a Homebrew Radio station)
+        var k1 = new ScreenModel(); k1.Screen = ScreenModel.View.Radio; k1.RadioOn = true; k1.Station = "Road Tunes"; k1.NowPlaying = "Song 1";
+        string key1 = k1.Key(); k1.NowPlaying = "Song 2";
+        Check(key1 != k1.Key(), "the radio screen's key changes with the song on a Homebrew Radio station");
         Console.WriteLine($"Head Unit screens: {checks} checks passed, pictures in {Out}");
         return 0;
     }
@@ -70,6 +74,13 @@ static class HeadUnitScreenTest
         for (int i = 0; i < ws.Length; i++) wide.Stations.Add(new ScreenModel.Row { Id = "st" + (i + 7), Lead = ws[i][0], Text = ws[i][1], On = i == 3 });
         wide.StationsTop = 7; wide.StationsCount = 12;
         yield return ("radio_fm_100", wide);
+
+        // a Homebrew Radio station (the player's own folder) among the game's, what plays under its name
+        var hb = Base(ScreenModel.View.Radio, 0, Green); hb.RadioOn = true; hb.Freq = "101.3"; hb.Station = "Road Tunes"; hb.NowPlaying = "The Testers - Song 3"; hb.Volume = 7;
+        string[][] hs = { new[] { "98.4", "Neon Synth" }, new[] { "99.0", "101 SMOOTH JAZZ" }, new[] { "100.5", "Poem Chill" }, new[] { "101.3", "Road Tunes" }, new[] { "103.5", "Local MP3" } };
+        for (int i = 0; i < hs.Length; i++) hb.Stations.Add(new ScreenModel.Row { Id = "st" + (i + 9), Lead = hs[i][0], Text = hs[i][1], On = i == 3 });
+        hb.StationsTop = 9; hb.StationsCount = 17;
+        yield return ("radio_homebrew", hb);
 
         var media = Base(ScreenModel.View.Media, 1); media.Title = "Desert Highway — Night Drive Mix"; media.Playing = true; media.Track = "04/12"; media.Time = "12:31";
         media.VideoVolume = 7; media.CanTv = true; media.Pane = ScreenModel.Window.Picture; media.Aimed = "list";

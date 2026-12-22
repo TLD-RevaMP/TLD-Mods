@@ -191,25 +191,27 @@ namespace HeadUnit
             _act["vol+"] = () => Knob(Radio?.Bvolume, 0.1f);
             if (Radio == null) return;
             bool am = Radio.amfm;
-            var on = Tuned(Radio);
+            var band = Stations.Dial(am);
+            var on = Tuned(Radio, band);
             m.RadioOn = radioOn; m.Am = am;
             m.Freq = Stations.Freq(am, Radio.FR);
             m.Unit = am ? "KHZ" : "MHZ";
-            m.Station = on != null ? Stations.Name(am, on, full: false) : "NO STATION";
+            m.Station = on != null ? on.Short : "NO STATION";
+            // Homebrew Radio's station: what plays on it, under its name
+            m.NowPlaying = on != null && on.Ours ? HomebrewLink.NowPlaying(Radio) ?? "" : "";
             m.Volume = Mathf.RoundToInt((Radio.Bvolume != null ? Radio.Bvolume.tunedLerp : 0f) * 10f);
 
             // every station of the band, five at a time around the one that plays: tap one to tune to it
-            var band = Stations.Band(am);
             int maxTop = Mathf.Max(0, band.Count - StationRows);
             int top = _stationsTop >= 0 ? Mathf.Min(_stationsTop, maxTop) : Mathf.Clamp(band.IndexOf(on) - 1, 0, maxTop);
             if (Touch.Looked == Touch && Touch.Wheel != 0 && Touch.LookedButton != null && Touch.LookedButton.Id.StartsWith("st"))
                 top = _stationsTop = Mathf.Clamp(top - Touch.Wheel, 0, maxTop);
             for (int i = top; i < band.Count && i < top + StationRows; i++)
             {
-                var ch = band[i];
+                var stop = band[i];
                 string id = "st" + i;
-                m.Stations.Add(new ScreenModel.Row { Id = id, Lead = Stations.Freq(am, ch.FR), Text = Stations.Name(am, ch, full: false), On = ch == on });
-                _act[id] = () => TuneTo(ch.FR);
+                m.Stations.Add(new ScreenModel.Row { Id = id, Lead = Stations.Freq(am, stop.Fr), Text = stop.Short, On = stop == on });
+                _act[id] = () => TuneTo(stop.Fr);
             }
             m.StationsTop = top; m.StationsCount = band.Count;
         }
@@ -364,17 +366,42 @@ namespace HeadUnit
             if (Car != null) _map.Draw(Car.transform, IsMyCar() ? Nav.Path : null);
             content = _map.Texture;
             m.Scale = MapView.ZoomText(_zoom).ToUpperInvariant();
-            m.ZoomInMax = _zoom <= 0; m.ZoomOutMax = _zoom >= UnitState.MaxZoom;
+            m.ZoomInMax = _zoom <= 0; m.ZoomOutMax = _zoom >= MapView.MaxZoomNow;
+            m.NorthUp = _map.NorthUp; m.Panned = _map.Panned;
             if (Car != null)
             {
                 // where north (the world's +z) points on a map that turns with the car, in 10° steps
                 var f = Car.transform.forward;
                 int heading = Mathf.RoundToInt(Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg / 10f) * 10;
-                m.North = ((-heading % 360) + 360) % 360;
+                m.North = _map.NorthUp ? 0 : ((-heading % 360) + 360) % 360;
             }
+            // drag: held on the map, the grabbed point follows the crosshair (the press starts it: "map")
+            // drag: held on the map, the look stands still (MapLook) and the mouse moves a crosshair of its own over
+            // the map by the angle the look would have turned; the grabbed point follows it, past the window's edge too
+            // (one stroke kept stopping there, 2026-12-20)
+            if (_map.Grabbing)
+            {
+                if (Touch.Held && Touch.Looked == Touch)
+                {
+                    MapLook.Freeze();
+                    var turn = MapLook.Take();
+                    float d = Mathf.Max(0.1f, _dragDist);
+                    _dragAt.x += d * Mathf.Tan(turn.x * Mathf.Deg2Rad) / Touch.W * Crt.W;
+                    _dragAt.y -= d * Mathf.Tan(turn.y * Mathf.Deg2Rad) / Touch.H * Crt.H;
+                    _map.DragTo(MapPixel(_dragAt));
+                }
+                else _map.Release();
+            }
+            _act["map"] = () => { _dragAt = Touch.LookedCanvas; _dragDist = Touch.LookedDist; MapLook.Take(); _map.Grab(MapPixel(_dragAt)); };
+            _act["compass"] = () => _map.ToggleNorth();
             _act["zoom-"] = () => SetZoom(_zoom + 1);
             _act["zoom+"] = () => SetZoom(_zoom - 1);
         }
+
+        private Vector2 _dragAt; private float _dragDist;
+
+        /// A point on the screen's canvas (px, y down) as a pixel of the map (y up): the map fills its window at 2 px each.
+        private static Vector2 MapPixel(Vector2 canvas) => new Vector2((canvas.x - 98f) / 2f, MapView.Hpx - canvas.y / 2f);
 
         /// The queue list moved by `rows` (from where it shows now).
         private void ScrollList(int rows, UnitState s)
@@ -475,7 +502,7 @@ namespace HeadUnit
         /// The map's zoom (0 nearest), for everyone in the car.
         private void SetZoom(int z)
         {
-            _zoom = Mathf.Clamp(z, 0, UnitState.MaxZoom);
+            _zoom = Mathf.Clamp(z, 0, MapView.MaxZoomNow);
             var s = State;
             if (s == null || s.Zoom != _zoom) { byte b = (byte)_zoom; Edit(w => { w.Byte((byte)Op.Zoom); w.Byte(b); }); }
         }
@@ -606,35 +633,33 @@ namespace HeadUnit
         /// and frequency), when it is close enough to be heard clearly; null between stations.
         public static string StationName(radioscript r)
         {
-            var ch = Tuned(r);
-            return ch != null ? Stations.Name(r.amfm, ch, full: true) : null;
+            if (r == null || mainscript.s == null) return null;
+            var on = Tuned(r, Stations.Dial(r.amfm));
+            return on?.Full;
         }
 
-        /// The station of the game's list the radio is close enough to to be heard clearly; null between stations.
-        public static mainscript.radioCH Tuned(radioscript r)
+        /// The stop of the dial (the game's stations and Homebrew Radio's) the radio is close enough to to be heard
+        /// clearly; null between stations.
+        public static Stations.Stop Tuned(radioscript r, List<Stations.Stop> dial)
         {
-            var chs = Channels(r);
-            if (chs == null) return null;
-            float best = float.MaxValue; mainscript.radioCH on = null;
-            foreach (var ch in chs) { if (ch == null) continue; float d = Mathf.Abs(ch.FR - r.FR); if (d < best) { best = d; on = ch; } }
+            if (r == null || mainscript.s == null || dial == null) return null;
+            float best = float.MaxValue; Stations.Stop on = null;
+            foreach (var s in dial) { float d = Mathf.Abs(s.Fr - r.FR); if (d < best) { best = d; on = s; } }
             float clear = (r.amfm ? mainscript.s.FRTAM : mainscript.s.FRTFM) * 0.5f;
             return best <= Mathf.Max(clear, (r.amfm ? r.AMStep : r.FMStep) * 0.5f) ? on : null;
         }
 
-        private static List<mainscript.radioCH> Channels(radioscript r) =>
-            r == null || mainscript.s == null ? null : r.amfm ? mainscript.s.radioChsAM : mainscript.s.radioChs;
-
         /// Seek: the next station up (dir 1) or down (-1) the band, round at the ends, as a car radio's << >>.
         private bool Seek(int dir)
         {
-            var chs = Channels(Radio);
+            var chs = Radio != null && mainscript.s != null ? Stations.Dial(Radio.amfm) : null;
             if (chs == null || chs.Count == 0 || Radio.Btune == null) return false;
             float step = (Radio.amfm ? Radio.AMStep : Radio.FMStep) * 0.5f, cur = Radio.FR;
             float? pick = null;
             foreach (var ch in chs)
-                if (dir > 0 ? ch.FR > cur + step && (pick == null || ch.FR < pick) : ch.FR < cur - step && (pick == null || ch.FR > pick)) pick = ch.FR;
+                if (dir > 0 ? ch.Fr > cur + step && (pick == null || ch.Fr < pick) : ch.Fr < cur - step && (pick == null || ch.Fr > pick)) pick = ch.Fr;
             if (pick == null)   // round the band
-                foreach (var ch in chs) if (pick == null || (dir > 0 ? ch.FR < pick : ch.FR > pick)) pick = ch.FR;
+                foreach (var ch in chs) if (pick == null || (dir > 0 ? ch.Fr < pick : ch.Fr > pick)) pick = ch.Fr;
             TuneTo(pick.Value);
             return true;
         }

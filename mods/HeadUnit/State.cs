@@ -45,8 +45,10 @@ namespace HeadUnit
         public readonly List<QueueItem> Results = new List<QueueItem>();   // VideoId, Title, Duration
         public byte ResultsTop;          // the first result shown
 
-        /// The farthest zoom (MapView.Zooms has MaxZoom + 1).
-        public const byte MaxZoom = 5;
+        /// The farthest zoom (MapView.Zooms has MaxZoom + 1): 10 since the 25, 50 and 100 km zooms (7 with the 5 and 10
+        /// km ones). An older Head Unit refuses a state at a zoom it lacks; the state is not saved with the world, and a
+        /// session's players have the same version. Without TLD Revamp's road atlas the screen offers up to 7 only.
+        public const byte MaxZoom = 10;
         /// The most results (Ytdlp.SearchCount asks for 15), and the bar's longest text in UTF-8 bytes. With a full
         /// queue the record stays under its 32 KB: 200 queued (~28 KB) and 20 results (~2.8 KB).
         public const int MaxResults = 20, TextBytes = 300;

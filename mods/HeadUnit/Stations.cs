@@ -58,6 +58,27 @@ namespace HeadUnit
             return l;
         }
 
+        /// A stop on the dial: one of the game's stations (Game set) or one of Homebrew Radio's (Ours).
+        public sealed class Stop
+        {
+            public float Fr;
+            public string Short, Full;
+            public mainscript.radioCH Game;
+            public bool Ours => Game == null;
+        }
+
+        /// Every station of the band, low to high: the game's and, when Homebrew Radio is installed, its own.
+        public static List<Stop> Dial(bool am)
+        {
+            var l = new List<Stop>();
+            foreach (var ch in Band(am)) l.Add(new Stop { Fr = ch.FR, Short = Name(am, ch, false), Full = Name(am, ch, true), Game = ch });
+            foreach (var kv in HomebrewLink.Stations(am)) l.Add(new Stop { Fr = kv.Key, Short = Cut(kv.Value, 16), Full = kv.Value });
+            l.Sort((a, b) => a.Fr.CompareTo(b.Fr));
+            return l;
+        }
+
+        static string Cut(string s, int n) => s.Length <= n ? s : s.Substring(0, n);
+
         public static string Freq(bool am, float fr) => fr.ToString(am ? "0" : "0.0", System.Globalization.CultureInfo.InvariantCulture);
     }
 }

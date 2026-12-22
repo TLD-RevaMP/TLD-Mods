@@ -275,13 +275,107 @@ namespace HeadUnit
             var t = map?.Texture;
             if (t == null) return "no map (NAV not opened)";
             var px = t.GetPixels32();
-            int main = 0, road = 0;
-            Color32 mc = map.MainColor, rc = map.RoadColor;
-            foreach (var c in px) { if (c.r == mc.r && c.g == mc.g && c.b == mc.b) main++; else if (c.r == rc.r && c.g == rc.g && c.b == rc.b) road++; }
+            int main = 0, road = 0, loop = 0;
+            Color32 mc = map.MainColor, rc = map.RoadColor, lc = map.LoopColor;
+            foreach (var c in px) { if (c.r == mc.r && c.g == mc.g && c.b == mc.b) main++; else if (c.r == rc.r && c.g == rc.g && c.b == rc.b) road++; else if (c.r == lc.r && c.g == lc.g && c.b == lc.b) loop++; }
             string path = System.IO.Path.Combine(Application.dataPath, $"headunit_map_{name}.png");
             System.IO.File.WriteAllBytes(path, ImageConversion.EncodeToPNG(t));
-            return $"main road {main} px, other roads {road} px: {path}";
+            return $"main road {main} px, other roads {road} px, ways back {loop} px: {path}";
         }
+        /// The mounted unit's NAV map: what it draws now and what that costs (MapView.Describe), and how far the roads the
+        /// game holds reach from the car.
+        public static string MapInfo()
+        {
+            var u = Nearest(true);
+            if (u?.Map == null) return "no map (NAV not opened)";
+            var car = u.Car != null ? mainscript.GlobalFromUnityPos(u.Car.transform.position) : default;
+            return u.Map.Describe() + "; " + MapView.HeldReach(car.x, car.z);
+        }
+        /// The mounted unit's car put on the ground at global x/z facing `yaw` (degrees, 0 = +z), held still (kinematic),
+        /// for map pictures at places reached by teleport. The player is moved beside it with the bridge's tpground.
+        public static string CarTo(double gx, double gz, float yaw)
+        {
+            var u = Nearest(true);
+            if (u?.Car == null) return "no mounted unit in a car";
+            var up = mainscript.UnityPosFromGlobal(new Vector3d(gx, 0, gz));
+            if (!Physics.Raycast(new Vector3(up.x, 3000f, up.z), Vector3.down, out var hit, 6000f, ~0, QueryTriggerInteraction.Ignore))
+                return "no ground there (not loaded yet?)";
+            var rb = u.Car.GetComponent<Rigidbody>();
+            if (rb != null) { rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero; rb.isKinematic = true; }
+            u.Car.transform.SetPositionAndRotation(hit.point + Vector3.up * 1.2f, Quaternion.Euler(0f, yaw, 0f));
+            return $"car at {gx:0} {gz:0} yaw {yaw:0}, ground {hit.collider.name}";
+        }
+
+        /// Where side roads meet the main road in the roads the game holds now: up to `max` meeting points (global x, z)
+        /// nearest the mounted unit's car, with their distance.
+        public static string Junctions(int max)
+        {
+            var u = Nearest(true);
+            if (u?.Car == null) return "no mounted unit in a car";
+            var car = mainscript.GlobalFromUnityPos(u.Car.transform.position);
+            var gens = menuhandler.s?.currentMainMap?.roadGens;
+            if (gens == null) return "no roads";
+            var mains = new List<Vector3d>(); var sides = new List<Vector3d>();
+            foreach (var g in gens)
+                if (g?.chunks != null)
+                    foreach (var ch in g.chunks.Values)
+                        if (ch?.roads != null)
+                            foreach (var r in ch.roads)
+                            {
+                                if (r == null || !r.generated) continue;
+                                var l = r.roadType == roadGenScript.roadTypeEmu.mainRoad ? mains : sides;
+                                l.Add(r.start); l.Add(r.end);
+                            }
+            var found = new List<(double d, Vector3d p)>();
+            foreach (var sp in sides)
+                foreach (var mp in mains)
+                    if (Nav.Flat(sp - mp) < 20.0 && !found.Exists(f => Nav.Flat(f.p - sp) < 50.0)) { found.Add((Nav.Flat(sp - car), sp)); break; }
+            found.Sort((a, b) => a.d.CompareTo(b.d));
+            var sb = new System.Text.StringBuilder($"{found.Count} junctions:");
+            for (int i = 0; i < found.Count && i < max; i++) sb.Append($" {found[i].p.x:0},{found[i].p.z:0} ({found[i].d:0} m);");
+            return sb.ToString();
+        }
+
+        /// A drag on the mounted unit's map from map pixel (x0, y0) to (x1, y1) (y up from the bottom), as the
+        /// crosshair held on it would make.
+        public static string MapDrag(float x0, float y0, float x1, float y1)
+        {
+            var map = Nearest(true)?.Map;
+            if (map == null) return "no map (NAV not opened)";
+            map.Grab(new Vector2(x0, y0)); map.DragTo(new Vector2(x1, y1)); map.Release();
+            return $"panned {map.PanX:0} {map.PanZ:0} m, {(map.NorthUp ? "north up" : "heading up")}";
+        }
+
+        /// What the game reads of the mouse since the last call: its axes summed, frames with the left button down,
+        /// the look (camera yaw, pitch), the cursor lock, focus; then the sums back to zero.
+        public static string Input()
+        {
+            var cam = mainscript.s.player.Cam != null ? mainscript.s.player.Cam.transform : mainscript.s.player.transform;
+            var e = cam.eulerAngles;
+            string r = $"mouse {Controls.MouseX:F1} {Controls.MouseY:F1} over {Controls.Frames} frames, button {Controls.ButtonFrames} frames, look yaw {e.y:F1} pitch {e.x:F1}, " +
+                       $"pos {UnityEngine.Input.mousePosition.x:F0},{UnityEngine.Input.mousePosition.y:F0}, lock {Cursor.lockState}, focused {Application.isFocused}, sitting {mainscript.s.player.Bsitting}, touch {Touch.Miss}";
+            Controls.MouseX = Controls.MouseY = 0; Controls.ButtonFrames = Controls.Frames = 0;
+            return r;
+        }
+
+        /// How far the look must turn to be on the mounted unit's screen (`right`, `up` metres from its centre on its face):
+        /// yaw (+ right) and pitch (+ down) in degrees, for steering it with real mouse moves.
+        public static string AimDelta(float right, float up)
+        {
+            var u = Nearest(true);
+            if (u?.Touch == null) return "no mounted unit";
+            var cam = mainscript.s.player.Cam != null ? mainscript.s.player.Cam.transform : mainscript.s.player.transform;
+            var t = u.Touch.Root;
+            var target = t.position + t.right * right + t.up * up;
+            var d = (target - cam.position).normalized; var f = cam.forward;
+            float yaw = Vector3.SignedAngle(new Vector3(f.x, 0, f.z), new Vector3(d.x, 0, d.z), Vector3.up);
+            float pitch = -Mathf.Asin(Mathf.Clamp(d.y, -1, 1)) * Mathf.Rad2Deg - (-Mathf.Asin(Mathf.Clamp(f.y, -1, 1)) * Mathf.Rad2Deg);
+            return yaw.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " " + pitch.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// The map's cost counters from now on.
+        public static string MapReset() { MapView.ResetCounters(); return "reset"; }
+
         /// The mounted unit's + ADD dialog: `text` (a link, or words to search) submitted; then SearchResults.
         public static string Search(string text) { var u = Nearest(true); if (u == null) return "no mounted unit"; u.TestSubmit(text.Replace('_', ' ')); return "submitted " + text; }
         public static string SearchResults() => Nearest(true)?.TestResults() ?? "no mounted unit";
@@ -321,7 +415,10 @@ namespace HeadUnit
         }
 
         /// A picture of the mounted unit from in front of its screen (TheLongDrive_Data/headunit_<name>.png).
-        public static string Shot(string name)
+        public static string Shot(string name) => ShotAt(name, 960, 540, 0.45f);
+
+        /// The mounted unit's screen photographed from `dist` m in front of it (about the driver's eye at 0.7), w x h.
+        public static string ShotAt(string name, int w, int h, float dist)
         {
             var u = Nearest(true);
             if (u == null || u.Touch == null) return "no mounted unit";
@@ -344,13 +441,13 @@ namespace HeadUnit
                     }
                 }
                 cam.fieldOfView = 50f; cam.nearClipPlane = 0.02f;
-                go.transform.position = t.position - t.forward * 0.45f + u.Car.transform.up * 0.12f;
+                go.transform.position = t.position - t.forward * dist + u.Car.transform.up * (0.12f * dist / 0.45f);
                 go.transform.rotation = Quaternion.LookRotation(t.position - go.transform.position, u.Car.transform.up);
-                var rt = new RenderTexture(960, 540, 24);
+                var rt = new RenderTexture(w, h, 24);
                 cam.targetTexture = rt; cam.Render();
                 RenderTexture.active = rt;
-                var tex = new Texture2D(960, 540, TextureFormat.RGB24, false);
-                tex.ReadPixels(new Rect(0, 0, 960, 540), 0, 0); tex.Apply();
+                var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, w, h), 0, 0); tex.Apply();
                 RenderTexture.active = null; cam.targetTexture = null;
                 var path = Path.Combine(Application.dataPath, "headunit_" + name + ".png");
                 File.WriteAllBytes(path, tex.EncodeToPNG());
