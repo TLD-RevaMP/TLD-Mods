@@ -80,8 +80,9 @@ mountains, cut through mesas between rock walls and cross canyons on causeways, 
 
 ## Limits
 
-- Only the game's built-in generated maps: image maps and the 2023 terrain (TerrainChoice's or RevaMP's) keep their
-  own ground.
+- Only the game's own ground: image maps, the 2023 terrain (TerrainChoice's or RevaMP's) and landscapes from other mods
+  (Biomes) make their own. With one of those picked on the **Terrain** row, the **Crazy terrain** row is greyed out and
+  says so, and the world is not a crazy one.
 - Roads follow the game's road layout: they climb hills and mountains straight on, with no switchbacks.
 - The distant terrain is coarse (a vertex every 130 m or more): narrow canyons and cliffs show up as you get closer,
   and a building beside a road far away can look like it floats or sinks until the detailed ground around you

@@ -18,6 +18,7 @@ namespace CrazyTerrain
     /// save brings its terrain back, and a world made without the mod stays the game's. With TLD Revamp's multiplayer
     /// every player needs the mod, and a joiner gets the host's shape before its world loads (RevampLink).
     [BepInPlugin(Guid, "Crazy Terrain", Version)]
+    [BepInDependency("tldrevamp.core", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "tldrevamp.crazyterrain", Version = "0.1.0";
@@ -63,6 +64,8 @@ namespace CrazyTerrain
         {
             private void Update()
             {
+                try { NewGameUi.Tick(); }
+                catch (Exception e) { Once("the new-game row", e); }
                 try { Diag.Tick(); }
                 catch (Exception e) { Once("diag", e); }
             }

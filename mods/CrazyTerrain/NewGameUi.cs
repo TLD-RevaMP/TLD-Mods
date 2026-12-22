@@ -33,7 +33,7 @@ namespace CrazyTerrain
         public static string LastError = "";
 
         /// The shape of the next new game.
-        public static Shape Chosen() => Shape.ForNewGame();
+        public static Shape Chosen() => OtherGround.ForNewGame() == null ? Shape.ForNewGame() : Shape.Off;
 
         /// Rows as the screen shows them, for the diagnostics.
         public static string Status()
@@ -58,6 +58,7 @@ namespace CrazyTerrain
         public static void TryBuild(menuhandler menu)
         {
             if (menu == null) return;
+            _menu = menu;
             try
             {
                 TMP_Dropdown map = null;
@@ -92,6 +93,8 @@ namespace CrazyTerrain
                 var hint = terrain.Find("TextTerrainOld2023Hint");
                 if (hint != null && hint.gameObject.activeSelf) y -= RowStep * 0.6f;
             }
+            var choice = parent.Find("TerrainChoiceRow") as RectTransform;   // the TerrainChoice mod's row, in the terrain row's place
+            if (choice != null && choice.gameObject.activeSelf) y = Math.Min(y, choice.anchoredPosition.y);
             var roadEnd = parent.Find("DropdownRoadEnd");
             if (roadEnd != null && roadEnd.gameObject.activeSelf) y = Math.Min(y, ((RectTransform)roadEnd).anchoredPosition.y);
             return y;
@@ -137,11 +140,33 @@ namespace CrazyTerrain
             Plugin.Log.LogInfo($"the new-game screen has the '{row.Label}' row");
         }
 
-        /// The row shows the config's value (it may have changed in the file since).
+        /// The row shows the config's value (it may have changed in the file since). With a terrain that has its own
+        /// ground it is greyed out and says which; the pick is kept for when the game's ground is picked again.
         static void Show(Row row)
         {
+            var dd = row.Dropdown;
+            string other = OtherGround.ForNewGame();
+            dd.interactable = other == null;
             int i = Math.Max(0, row.Choices.IndexOf(row.Entry().Value));
-            if (row.Dropdown.value != i) { row.Dropdown.SetValueWithoutNotify(i); row.Dropdown.RefreshShownValue(); }
+            if (dd.value != i) dd.SetValueWithoutNotify(i);
+            string text = other == null ? row.Choices.Names[i] : "Not with " + other;
+            if (dd.captionText == null) return;
+            if (dd.captionText.text != text) dd.captionText.text = text;
+            float alpha = other == null ? 1f : 0.45f;
+            if (dd.captionText.alpha != alpha) dd.captionText.alpha = alpha;
+        }
+
+        static float _next;
+        static menuhandler _menu;
+
+        /// A few times a second while the new-game screen is open: the Terrain row above may have been changed, and the
+        /// TerrainChoice mod adds its row a moment after the menu starts.
+        internal static void Tick()
+        {
+            if (Time.unscaledTime < _next) return;
+            _next = Time.unscaledTime + 0.2f;
+            var dd = Rows[0].Dropdown;
+            if (dd != null && dd.gameObject.activeInHierarchy && _menu != null) TryBuild(_menu);
         }
 
         /// The game's language script on a clone would write the original's word back ("Map:").
