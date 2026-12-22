@@ -357,9 +357,11 @@ namespace HeadUnit
         }
 
         /// The km this game has been driven, as the game counts it (only while this machine's player drives) and keeps
-        /// it in the save: the number the load screen shows. "" before a world is loaded.
-        private static string Driven()
+        /// it in the save: the number the load screen shows. "" before a world is loaded. In a session it is the host's
+        /// for everyone (Plugin.HostDriven): the save is theirs, and the players in a car look at the same screen.
+        internal static string Driven()
         {
+            if (Plugin.HostDriven != null && Plugin.HostDriven.FromHost) return Plugin.HostDrivenKm;
             var p = savedatascript.s != null && savedatascript.s.data != null ? savedatascript.s.data.properties : null;
             return p != null ? Mathf.FloorToInt(Mathf.Max(0f, p.driven)).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
         }

@@ -28,6 +28,9 @@ namespace HeadUnit
         /// The object coroutines run on: our own (the game destroys the plugin's, so one started there never ran).
         internal static Runner Runner;
         internal static UnitStateType StateType;
+        /// The km the host has driven this game, on every player's NAV (UnitBehaviour.Driven).
+        internal static SessionSetting HostDriven;
+        internal static string HostDrivenKm = "";
 
         internal static ConfigEntry<float> VideoVolume;
         internal static ConfigEntry<int> MaxHeight;
@@ -41,6 +44,8 @@ namespace HeadUnit
             Convert = Config.Bind("Video", "ConvertToVP8", false, "Convert each video to VP8 after downloading it: for Steam's own Proton, which has no H.264 decoder (turned on by itself the first time a video doesn't decode here; needs ffmpeg)");
             Mod = MpApi.RegisterMod("headunit", "Head Unit", Version);
             StateType = MpApi.RegisterType(Mod, new UnitStateType());
+            // the host's count goes to every player when they join and as it grows, so one unit shows everyone one number
+            HostDriven = MpApi.RegisterSetting(Mod, "driven", UnitBehaviour.Driven, v => HostDrivenKm = v);
             Ytdlp.Init(Paths.ConfigPath, Paths.CachePath);
 
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
