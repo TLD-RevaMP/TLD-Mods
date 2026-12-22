@@ -9,7 +9,7 @@ browser.
 | [BusGut](mods/BusGut) | Empties the game's buses into cargo space |
 | [MountAnything](mods/MountAnything) | Mounts any held item anywhere, with a placement preview |
 | [TerrainChoice](mods/TerrainChoice) | Pick crossroads, main road only or the old 2023 terrain for a new game |
-| [HeadUnit](mods/HeadUnit) | A digital head unit for the radio slot with a YouTube queue everyone in the car shares |
+| [HeadUnit](mods/HeadUnit) | A digital head unit for the radio slot with a YouTube queue everyone in the car shares, and a map out to 100 km (the far zooms need RevaMP with Mod API 9) |
 | [TvBrowser](mods/TvBrowser) | A web browser on the game's TV, used with the keyboard and mouse; everyone sees the same page, and replays show it |
 | [CarTrailer](mods/CarTrailer) | A car trailer that RevaMP shares like the game's own trailer, with no multiplayer code |
 | [TrailerHitches](mods/TrailerHitches) | Adds receiver hitches so cars such as car06p can accept the game's trailer drawbar |
@@ -17,9 +17,11 @@ browser.
 | [RoadEnd](mods/RoadEnd) | Picked on the new-game screen: the main road ends after 5000 km at the game's roadside grave with a note |
 | [Roadkill](mods/Roadkill) | Blood when a car runs something over: on the car where it hit, on the body and on the road; washable, saved, and shared in multiplayer (needs RevaMP with Mod API 7) |
 | [Car11Fix](mods/Car11Fix) | Finishes the beta's unfinished Car 11 (the mid-engine supercar): it spawns in the world, with working collision, storage and a frunk, a front lid and gauges that come off, and multiplayer sync (started by Yujiro) |
+| [HomebrewRadio](mods/HomebrewRadio) | Your own radio stations: music folders and internet streams on their own FM/AM frequencies, on every radio and the Head Unit; shared in multiplayer |
+| [RoadSigns](mods/RoadSigns) | Big green signs before every main-road intersection (where each side road goes, the best shortcut), and signs along the side roads with the way back to Route 1 |
 | [RayTrace](mods/RayTrace) | **Not maintained.** Ray traced shadows, reflections, ambient occlusion and bounced light on Direct3D 12; made as a joke, not worth the frame rate it costs |
 
-Car11Fix was started by Yujiro (YujiroX2) and extended by Normal99. HeadUnit, TvBrowser, CarTrailer, TrailerHitches, RoadEnd, Roadkill and RayTrace are by Normal99. They were RevaMP's example mods
+Car11Fix was started by Yujiro (YujiroX2) and extended by Normal99. HeadUnit, TvBrowser, CarTrailer, TrailerHitches, RoadEnd, Roadkill, RoadSigns and RayTrace are by Normal99. They were RevaMP's example mods
 (`src/Mods` in TLD-RevaMP) and moved here with their history; they show how a mod works with RevaMP's multiplayer API
 ([docs/MODDING-MULTIPLAYER.md](https://github.com/TLD-RevaMP/TLD-RevaMP/blob/dev/docs/MODDING-MULTIPLAYER.md)).
 
@@ -31,10 +33,10 @@ Each mod is a plain .NET project. Build it against your game folder (beta branch
 
 `-p:GameDir` can be left out when `TLD_DIR` is set, or when the game is in Steam's default folder.
 
-HeadUnit, TvBrowser and Roadkill reference RevaMP's multiplayer API and build against the `TLDRevamp.Multiplayer.dll` installed
+HeadUnit, TvBrowser, Roadkill and RoadSigns reference RevaMP's multiplayer API and build against the `TLDRevamp.Multiplayer.dll` installed
 in that game folder (`BepInEx/plugins/TLDRevamp/`). To build against another one,
 such as a RevaMP checkout's own build, add `-p:MpApi=/path/to/TLDRevamp.Multiplayer.dll`. At run time they load without
-RevaMP as well (single player only). TrailerHitches and RoadEnd reach the API by reflection, so they build without it.
+RevaMP as well (single player only), except RoadSigns, which needs RevaMP's road atlas. TrailerHitches and RoadEnd reach the API by reflection, so they build without it.
 
 ## Tests
 

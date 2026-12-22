@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""A mod's release zip: dist/<Mod>-<version>.zip holding BepInEx/plugins/<Mod>/<Mod>.dll.
+"""A mod's release zip: dist/<Mod>-<version>.zip holding BepInEx/plugins/<Mod>/<Mod>.dll (and the files a
+mods/<Mod>/package-files.txt names: `bin:<file>` from the build output, `src:<file>` from the mod's folder).
 
     python3 tools/package.py <Mod> [--game DIR] [--mp-api DLL]
 
 Builds mods/<Mod> in Release (against --game, else TLD_DIR, else the default Steam folder; --mp-api builds an API mod
 against another TLDRevamp.Multiplayer.dll than the game's), refuses a DLL with a private string in it (home folder,
-user name, LAN address, Steam ID, Windows user path), and prints the DLL's SHA-256 line for RevaMP's
-packaging/approved-mods.txt and the zip's size for its packaging/mods.json.
+user name, LAN address, Steam ID, Windows user path; every shipped DLL is checked), and prints each DLL's SHA-256 line
+for RevaMP's packaging/approved-mods.txt and the zip's size for its packaging/mods.json.
 """
 import argparse, getpass, hashlib, os, pathlib, re, subprocess, sys, zipfile
 
@@ -52,10 +53,29 @@ def main():
     ver, guid = v.group(1), g.group(1)
     out = ROOT / "dist" / f"{m}-{ver}.zip"
     out.parent.mkdir(exist_ok=True)
+    extra = []   # (name in the zip, bytes)
+    listing = ROOT / "mods" / m / "package-files.txt"
+    if listing.is_file():
+        for line in listing.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"): continue
+            kind, _, name = line.partition(":")
+            base = dll.parent if kind == "bin" else ROOT / "mods" / m if kind == "src" else None
+            if base is None or not name or "/" in name or "\\" in name or name.startswith("."): sys.exit(f"bad line in {listing.relative_to(ROOT)}: {line}")
+            f = base / name
+            if not f.is_file(): sys.exit(f"{listing.relative_to(ROOT)} names {kind}:{name}, which is not there")
+            b = f.read_bytes()
+            if name.lower().endswith(".dll"):
+                hits = private_hits(b)
+                if hits: sys.exit(f"private string in {f}:\n  " + "\n  ".join(hits[:5]))
+            extra.append((name, b))
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr(f"BepInEx/plugins/{m}/{m}.dll", data)
+        for name, b in extra: z.writestr(f"BepInEx/plugins/{m}/{name}", b)
     print(f"{out.relative_to(ROOT)} ({out.stat().st_size} bytes)")
     print(f"approved: {hashlib.sha256(data).hexdigest()} {guid} {ver}")
+    for name, b in extra:
+        if name.lower().endswith(".dll"): print(f"approved: {hashlib.sha256(b).hexdigest()} {guid} {ver} ({name})")
 
 
 if __name__ == "__main__":
