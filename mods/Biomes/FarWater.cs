@@ -312,7 +312,7 @@ namespace Biomes
             {
                 mr = holder.AddComponent<MeshRenderer>();
                 mr.sharedMaterial = frozen ? WaterSurfaces.IceMaterial() : WaterSurfaces.Material();
-                mr.shadowCastingMode = ShadowCastingMode.Off; mr.receiveShadows = false;
+                mr.shadowCastingMode = ShadowCastingMode.Off; mr.receiveShadows = false; WaterSurfaces.Plain(mr);
             }
         }
 
@@ -332,7 +332,7 @@ namespace Biomes
                 // and the step between the two showed as a line across the river
                 if (ByNearTile(t.X0 + x, t.Z0 + z)) y = level;
                 at[key] = v = verts.Count; verts.Add(new Vector3(x, y, z));
-                uvs.Add(new Vector2((float)((t.X0 + x) / 16.0 % 1024), (float)((t.Z0 + z) / 16.0 % 1024)));
+                uvs.Add(new Vector2((float)((t.X0 % 64 + x) / 16), (float)((t.Z0 % 64 + z) / 16)));
                 return v;
             }
             var poly = new int[8]; float g = (float)GridM;

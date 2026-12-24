@@ -287,7 +287,7 @@ namespace Biomes
                 var r = go.AddComponent<MeshRenderer>();
                 r.sharedMaterial = frozen ? IceMaterial() : kind == 2 ? ShallowMaterial() : Material();
                 r.shadowCastingMode = ShadowCastingMode.Off;
-                r.receiveShadows = true;
+                r.receiveShadows = true; Plain(r);
                 // ice carries the player and cars (the water has no collider: swimming)
                 if (frozen) go.AddComponent<MeshCollider>().sharedMesh = mesh;
                 if (kind == 2) { var g = Build(b, false, true, true); if (g != null) GrassFlat(go, g); }
@@ -488,7 +488,7 @@ namespace Biomes
             public int Add(float x, float y, float z, Vector4 look)
             {
                 Verts.Add(new Vector3(x, y + Up, z)); Looks.Add(look);
-                Uvs.Add(new Vector2((float)((X0 + x) / 16.0 % 1024), (float)((Z0 + z) / 16.0 % 1024)));
+                Uvs.Add(new Vector2((float)((X0 % 64 + x) / 16), (float)((Z0 % 64 + z) / 16)));
                 return Verts.Count - 1;
             }
         }
@@ -531,6 +531,11 @@ namespace Biomes
         }
 
         static Material _ice;
+
+        /// Lit the same everywhere: no reflection picture of its own. The game hangs live ones on cars, and Unity gives such a
+        /// picture to the whole tile beside it: that tile turned sky-blue and its neighbours didn't (playtest 2026-12-24).
+        public static void Plain(MeshRenderer r) { if (!OwnPictures) { r.reflectionProbeUsage = ReflectionProbeUsage.Off; r.lightProbeUsage = LightProbeUsage.Off; } }
+        public static bool OwnPictures;   // (tests: as it was)
 
         /// Ice: pale blue-white, smooth, opaque (the snowy biomes' frozen water).
         public static Material IceMaterial()

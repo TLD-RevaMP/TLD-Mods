@@ -121,6 +121,18 @@ namespace Biomes
             }
         }
 
+        /// What stands in the water now: where, how far out it reaches (m), its own number (WaterRings).
+        public static void InWater(List<(int id, Vector3 at, float reach)> into)
+        {
+            foreach (var b in _bodies.Values)
+            {
+                if (b.Rb == null || double.IsNaN(b.Level) || b.Frozen) continue;
+                float low = float.MaxValue; for (int i = 0; i < 4; i++) low = Mathf.Min(low, b.Rb.transform.TransformPoint(b.Corners[i]).y);
+                if (low > b.Level || low + b.Height < b.Level) continue;   // (over the water, or all of it under)
+                var c = b.Rb.worldCenterOfMass; into.Add((b.Rb.GetInstanceID(), new Vector3(c.x, (float)b.Level, c.z), Mathf.Clamp(Mathf.Pow(Mathf.Max(0.001f, b.Volume), 1 / 3f) * 0.45f, 0.1f, 1.4f)));
+            }
+        }
+
         static void Scan(Core.World w)
         {
             var me = mainscript.s.player.transform.position;

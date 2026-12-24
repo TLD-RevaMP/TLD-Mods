@@ -2561,6 +2561,47 @@ namespace Biomes
             return $"roadY {F(Math.Round(RoadLine.RoadY(x, z), 2))} surface {F(Math.Round(w.RoadSurface(x, z), 2))} layer {F(Math.Round(w.RoadHeight(x, z), 2))} landscape {F(Math.Round(Landscape.Road(x, z), 2))} height {F(Math.Round(w.Height(x, z), 2))} water {F(Math.Round(w.WaterLevel(x, z), 2))} roadDist {F(Math.Round(w.RoadDistance(x, z), 1))}";
         }
 
+        /// Tests: the water with the game's reflection pictures (as it was) or without; how many tiles, and what the tiles near have.
+        public static string WaterPictures(bool own)
+        {
+            WaterSurfaces.OwnPictures = own; int n = 0;
+            foreach (var r in UnityEngine.Object.FindObjectsOfType<MeshRenderer>())
+                if (r.sharedMaterial != null && (r.sharedMaterial.name == "Biomes water" || r.sharedMaterial.name == "Biomes ice"))
+                {
+                    r.reflectionProbeUsage = own ? UnityEngine.Rendering.ReflectionProbeUsage.BlendProbes : UnityEngine.Rendering.ReflectionProbeUsage.Off;
+                    r.lightProbeUsage = own ? UnityEngine.Rendering.LightProbeUsage.BlendProbes : UnityEngine.Rendering.LightProbeUsage.Off; n++;
+                }
+            return "tiles " + n + ", rings " + WaterRings.Now;
+        }
+
+        /// Tests: the car nearest the player, its place in the world; the live reflection pictures and how far they reach.
+        public static string CarAt()
+        {
+            carscript best = null; float d = 1e9f; var me = mainscript.s.player.transform.position;
+            foreach (var c in UnityEngine.Object.FindObjectsOfType<carscript>()) { float e = (c.transform.position - me).sqrMagnitude; if (e < d) { d = e; best = c; } }
+            if (best == null) return "none"; var g = mainscript.GlobalFromUnityPos(best.transform.position); return F(g.x) + " " + F(g.z) + " " + F(g.y);
+        }
+        public static string Pictures()
+        {
+            var sb = new StringBuilder("realtime " + QualitySettings.realtimeReflectionProbes + ";");
+            foreach (var p in UnityEngine.Object.FindObjectsOfType<ReflectionProbe>())
+                sb.Append(" " + p.transform.root.name + (p.enabled ? " on" : " off") + " size " + p.size + " " + F(Math.Round((p.transform.position - mainscript.s.player.transform.position).magnitude)) + " m;");
+            return sb.ToString();
+        }
+
+        /// Tests: `frames` pictures, `fps` of the game's time a second, whatever the real speed: a film of moving water.
+        public static string Film(string name, int frames, int fps)
+        {
+            string dir = System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "tldrevamp-evidence", "film-" + name); System.IO.Directory.CreateDirectory(dir);
+            mainscript.s.StartCoroutine(Filming(dir, frames, fps)); return dir;
+        }
+        static System.Collections.IEnumerator Filming(string dir, int frames, int fps)
+        {
+            float was = Time.captureDeltaTime; Time.captureDeltaTime = 1f / fps;
+            for (int i = 0; i < frames; i++) { yield return new WaitForEndOfFrame(); var t = ScreenCapture.CaptureScreenshotAsTexture(); System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, i.ToString("000") + ".jpg"), t.EncodeToJPG(88)); UnityEngine.Object.Destroy(t); yield return null; }
+            Time.captureDeltaTime = was; System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "done"), "");
+        }
+
         public static string WaterShader()
         {
             var sb = new StringBuilder();

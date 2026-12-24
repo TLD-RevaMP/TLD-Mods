@@ -75,7 +75,7 @@ namespace Biomes
                 try { Bridges.Tick(); }
                 catch (Exception e) { Once("runner", e); }
                 Perf.Add(Perf.Part.Bridges, t1); t1 = Perf.Start();
-                try { WaterSurfaces.Tick(); }
+                try { WaterRings.Tick(); WaterSurfaces.Tick(); }
                 catch (Exception e) { Once("water", e); }
                 try { FarWater.Tick(); }
                 catch (Exception e) { Once("far water", e); }

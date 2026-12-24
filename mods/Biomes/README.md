@@ -53,12 +53,12 @@ worlds then load as the game's own terrain.
   roads whatever their own settings say; every player needs Biomes.
 - **Water:** long rivers wind through the green land and the badlands and cross the road under bridges, and from a hill
   you can follow them into the distance (worlds made before keep their shorter rivers); lakes lie away from the road;
-  swamps have many shallow pools. Rivers run down with the land, with ripples that drift downstream and white water
+  swamps have many shallow pools. Rivers run down with the land, with small waves, ripples that drift downstream and white water
   where it is steep. In the snowy landscapes they are frozen: you can walk and drive on the ice, and there is water
   under it. Swim with the movement keys (jump: up, crouch: down); under water a breath bar
   runs down, and out of breath you drown.
 - **Floating:** cars float for a while, fill and sink (a flooded engine stalls and will not start under water); light
-  items float, heavy ones sink; rivers carry floating things downstream. Creeks cross the road at fords you drive
+  items float, heavy ones sink; rivers carry floating things downstream. Rings spread from whatever moves in the water. Creeks cross the road at fords you drive
   through: the water holds the car back, more the faster you take it, and the wheels throw spray.
 
 ## How it works
@@ -76,7 +76,7 @@ worlds then load as the game's own terrain.
   (built by `Tools/packart.py`; see `CREDITS.md`).
 - `FarForest.cs`, `Impostors.cs`: trees beyond the full model distance as patches of picture cards (frame rate).
 - `Core/Water.cs`: rivers, lakes and swamp pools: where water stands, its level, how the land is carved for it.
-- `WaterSurfaces.cs`: the water's surface (its look: `Shaders/BiomesRiver.shader`); `Swimming.cs`: swimming, breath, the view
+- `WaterSurfaces.cs`: the water's surface (its look: `Shaders/BiomesRiver.shader`); `WaterRings.cs`: the rings on it; `Swimming.cs`: swimming, breath, the view
   under water.
 - `Bridges.cs`: pillar bridges where the road crosses a canyon or a river.
 - `RoadRoute.cs`, `Core/Router.cs`: the planned main road (links routed over the land, grade-held profiles).
