@@ -639,30 +639,49 @@ namespace Biomes
         public static double RiverRoom(double x, double z)
         {
             if (!Exact || _shadow == null || RoadLayer == null || !Cross) return double.NaN;
-            double h = Interp(_held, HeldM, x, z, ExactRiverRoom);
-            return h > 1e5 ? double.NaN : h;
+            double block = HeldM * HeldCells; long bx = (long)Math.Floor(x / block), bz = (long)Math.Floor(z / block), key = bx * 4000037L + bz;
+            if (!_held.TryGetValue(key, out var g)) { if (_held.Count > 4000) _held.Clear(); _held[key] = g = HeldBlock(bx * block, bz * block); }
+            const int m = HeldCells + 1; double fx = (x - bx * block) / HeldM, fz = (z - bz * block) / HeldM;
+            int ix = Math.Min(HeldCells - 1, (int)fx), iz = Math.Min(HeldCells - 1, (int)fz); double tx = fx - ix, tz = fz - iz;
+            double a = g[iz * m + ix] + (g[iz * m + ix + 1] - g[iz * m + ix]) * tx, b = g[(iz + 1) * m + ix] + (g[(iz + 1) * m + ix + 1] - g[(iz + 1) * m + ix]) * tx, h = a + (b - a) * tz;
+            return h > 1e4 ? double.NaN : h;
         }
-        const double HeldM = 40;
+        const double HeldM = 40; const int HeldCells = 20;
         static readonly ConcurrentDictionary<long, float[]> _held = new ConcurrentDictionary<long, float[]>();
-        [ThreadStatic] static List<(int line, double d2, int seg)> _lines;
+        public static long HeldTicks, HeldBlocks;
 
-        static double ExactRiverRoom(double x, double z)
+        /// A block's grid of it. The roads near the block are looked up once; each point then takes, for every road, that road's
+        /// own nearest place. (A road over RoadReach away counts for nothing: by the point alone, so blocks agree on their edges.)
+        static float[] HeldBlock(double x0, double z0)
         {
-            var layer = RoadLayer; double low = 1e6; if (layer == null) return low;
-            var lines = _lines ??= new List<(int line, double d2, int seg)>();
-            foreach (var p in Near(x, z))
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            const int m = HeldCells + 1; double half = HeldM * HeldCells / 2, reach = Core.Water.RoadReach, far = reach + half * 1.42; var layer = RoadLayer;
+            var g = new float[m * m]; for (int q = 0; q < g.Length; q++) g[q] = 1e6f;
+            var segs = new List<int>();
+            foreach (var p in Near(x0 + half, z0 + half))
             {
                 if (p == null || p == RoadPath.None) continue;
-                lines.Clear(); p.LinesNear(x, z, Core.Water.RoadReach, lines);
-                foreach (var (_, d2, seg) in lines)
+                p.SegsNear(x0 + half, z0 + half, far, segs);   // (in the order of the roads)
+                for (int from = 0; from < segs.Count;)
                 {
-                    double up = Core.Water.RoadRamp * Math.Max(0, Math.Sqrt(d2) - 40) - Core.Water.RoadRoom;
-                    p.PointAt(seg, 0.5, out double px, out double pz);
-                    double t = p.Along(seg, x, z), y = p.Y(seg, t, layer, _offset);
-                    low = Math.Min(low, Math.Min(y, layer(px, pz)) + up);
+                    int line = p.LineOf(segs[from]), to = from + 1; while (to < segs.Count && p.LineOf(segs[to]) == line) to++;
+                    var low = new float[to - from]; for (int k = 0; k < low.Length; k++) low[k] = float.NaN;
+                    for (int j = 0; j < m; j++)
+                        for (int i = 0; i < m; i++)
+                        {
+                            double x = x0 + i * HeldM, z = z0 + j * HeldM, best = reach * reach; int at = -1;
+                            for (int k = from; k < to; k++) { double d2 = p.Dist2(segs[k], x, z); if (d2 < best) { best = d2; at = k; } }
+                            if (at < 0) continue;
+                            int seg = segs[at]; double y = p.Y(seg, p.Along(seg, x, z), layer, _offset);
+                            if (float.IsNaN(low[at - from])) { p.PointAt(seg, 0.5, out double px, out double pz); low[at - from] = (float)layer(px, pz); }
+                            y = Math.Min(y, low[at - from]) - Core.Water.RoadRoom + Core.Water.RoadRamp * Math.Max(0, Math.Sqrt(best) - 40);
+                            if (y < g[j * m + i]) g[j * m + i] = (float)y;
+                        }
+                    from = to;
                 }
             }
-            return low;
+            Interlocked.Add(ref HeldTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0); Interlocked.Increment(ref HeldBlocks);
+            return g;
         }
 
         public static double ExactRoadY(double x, double z)
@@ -1364,6 +1383,15 @@ namespace Biomes
                 double l = Math.Sqrt(dx * dx + dz * dz);
                 if (l < 1e-9) { dx = 0; dz = 1; } else { dx /= l; dz /= l; }
             }
+
+            /// The segments with a point within `reach` m of x/z, in order.
+            public void SegsNear(double x, double z, double reach, List<int> into)
+            {
+                into.Clear(); double r2 = reach * reach;
+                for (int i = 0; i < _seg.Length / 4; i++) if (Dist2(i, x, z) <= r2) into.Add(i);
+            }
+            public double Dist2(int i, double x, double z) => Segment2(x, z, _seg[4 * i], _seg[4 * i + 1], _seg[4 * i + 2], _seg[4 * i + 3]);
+            public int LineOf(int seg) => SegLine()[seg];
 
             /// How far along segment `seg` (0..1) its point nearest to x/z is.
             public double Along(int seg, double x, double z)

@@ -1445,7 +1445,7 @@ namespace Biomes
         }
 
         /// Water surfaces: tiles sampled, wet ones, waiting, cost per sample.
-        public static string Water() => WaterSurfaces.Stats;
+        public static string Water() => WaterSurfaces.Stats + " held blocks " + RoadLine.HeldBlocks + ", " + F(Math.Round(RoadLine.HeldTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency)) + " ms; all sampling " + F(Math.Round(WaterSurfaces.SampleTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency)) + " ms, points " + WaterSurfaces.Samples;
 
         /// The first places with water from z0 north: a river crossing of the road (its x, z, level, the road's height,
         /// a bridge there) and the first lake within 8 km of the road (its middle, radius, level).

@@ -1085,8 +1085,15 @@ namespace Biomes.Core
         public double Sheet(double x, double z)
         {
             if (!On) return double.NaN;
-            var w = _w.Regions.Weights(x, z); double rd = _w.RoadDistance(x, z), l = Level(x, z, w, rd);
-            if (!double.IsNaN(l)) return l;
+            double l = Level(x, z);
+            return double.IsNaN(l) ? SheetDry(x, z) : l;
+        }
+
+        /// Sheet where Level is known to be NaN.
+        public double SheetDry(double x, double z)
+        {
+            if (!On) return double.NaN;
+            var w = _w.Regions.Weights(x, z); double rd = _w.RoadDistance(x, z);
             if (SwampPool(x, z, w, rd, out double pl) > 0.25) return pl;
             var lake = LakeAt(x, z, out double s);
             if (lake != null && (s - 1) * lake.Radius < SheetOut) return lake.Level;

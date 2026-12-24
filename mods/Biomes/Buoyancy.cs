@@ -10,7 +10,7 @@ namespace Biomes
     /// water's drag, and a river's current. Cars float at first and fill over about a minute and a half, then sink;
     /// a car's engine under water stalls and will not start again until it is out (Stall). A car's wheels in water
     /// (a ford, a shallow bank) are held back by it, more the faster they go, and throw spray (Wheels). Items float or sink by how dense they are (their mass against a quarter of
-    /// their bounds' volume: a car engine of 55 kg sinks, a 9 kg wooden box floats). Frozen water is ice (a collider), not water.
+    /// their bounds' volume: a car engine of 55 kg sinks, a 9 kg wooden box floats). Frozen water: ice on top (a collider), water under it.
     ///
     /// Only bodies this game simulates: RevaMP keeps another player's objects kinematic here and moves them from that
     /// player's game, where their own buoyancy runs.

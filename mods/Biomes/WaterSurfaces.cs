@@ -179,7 +179,7 @@ namespace Biomes
                     for (int i = 0; i < n; i++)
                     {
                         int q = j * n + i; double px = x0 + i * GridM, pz = z0 + j * GridM, l = w.WaterLevel(px, pz);
-                        lv[q] = (float)l; sheet[q] = double.IsNaN(l) ? (float)w.Waters.Sheet(px, pz) : (float)l;
+                        lv[q] = (float)l; sheet[q] = double.IsNaN(l) ? (float)w.Waters.SheetDry(px, pz) : (float)l;
                         inside[q] = (float)w.Waters.CreekInside(px, pz);
                         if (float.IsNaN(sheet[q])) continue;
                         any = true; ice[q] = w.Waters.Frozen(px, pz);
@@ -250,7 +250,7 @@ namespace Biomes
         /// the depth.
         static void Point(Core.World w, double x, double z, out float level, out float inside, out float channel, out float depth)
         {
-            double l = w.WaterLevel(x, z), s = double.IsNaN(l) ? w.Waters.Sheet(x, z) : l, ck = w.Waters.CreekInside(x, z), ch = w.Waters.CreekChannelInside(x, z);
+            double l = w.WaterLevel(x, z), s = double.IsNaN(l) ? w.Waters.SheetDry(x, z) : l, ck = double.IsNaN(s) ? double.NaN : w.Waters.CreekInside(x, z), ch = double.IsNaN(ck) ? double.NaN : w.Waters.CreekChannelInside(x, z);
             level = (float)s; channel = double.IsNaN(ch) ? -1 : (float)ch + InsideMargin; depth = 0; inside = -1;
             if (double.IsNaN(s)) return;
             double over = w.Height(x, z) - s;   // the ground over the water
