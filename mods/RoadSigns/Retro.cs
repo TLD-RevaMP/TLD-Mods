@@ -38,14 +38,18 @@ namespace RoadSigns
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
             float day = Daylight();
             LastDay = day; LastMax = 0;
-            foreach (var s in Signs.All.Values)
+            foreach (var s in Signs.All.Values) if (s.Plate != null) Light(s.Plate, eye, day);
+            foreach (var s in CornerSigns.Up) if (s.Plate != null) Light(s.Plate, eye, day);
+        }
+
+        static void Light(Renderer plate, Vector3 eye, float day)
+        {
             {
-                if (s.Plate == null) continue;
-                var p = s.Plate.transform.position;
+                var p = plate.transform.position;
                 float e = DayGlow * day;
                 if ((p - eye).sqrMagnitude < RangeM * RangeM)
                 {
-                    var n = s.Plate.transform.forward;   // the plate's faces: +z and -z
+                    var n = plate.transform.forward;   // the plate's faces: +z and -z
                     var toEye = (eye - p).normalized;
                     foreach (var L in _lights)
                     {
@@ -68,9 +72,9 @@ namespace RoadSigns
                 }
                 e = Mathf.Min(e, Max);   // old sheeting: it lights up, it doesn't glare
                 if (e > LastMax) LastMax = e;
-                s.Plate.GetPropertyBlock(_mpb);
+                plate.GetPropertyBlock(_mpb);
                 _mpb.SetColor(EmissionId, new Color(e, e, e));
-                s.Plate.SetPropertyBlock(_mpb);
+                plate.SetPropertyBlock(_mpb);
             }
         }
 

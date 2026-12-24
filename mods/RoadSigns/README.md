@@ -10,6 +10,12 @@ A separate mod for TLD Revamp. It needs TLD Revamp with its road atlas (mod API 
 from the seed, so a sign knows a road it has never seen loaded. With an older TLD Revamp it writes one line to the
 log and stays off.
 
+## Corner signs
+
+Before every tight corner a yellow diamond stands on the right of the road, for both directions, on the main road and on
+side roads: a curve, a sharp turn, a double bend or a winding stretch, with the speed it takes. The corners come from the
+roads' own courses, so the sign is there before the corner is in sight, and every player sees the same ones.
+
 ## What a sign says
 
 A fingerpost stands a few metres (11 m) into each side road, on its right as you turn in, with its arrow pointing along
@@ -44,8 +50,9 @@ At every side-road junction (a dot where at least three side roads meet along a 
 ending at another road) each approach gets a direction board a few metres before the junction, on the driver's right,
 facing the approaching driver. The board says which outgoing arm leads back to Route 1 and how far:
 
-- a green `[1]` shield, a left / straight / right turn arrow for the outgoing arm, the distance actually driven back to
-  Route 1 along the route, and `ROUTE 1` underneath;
+- a green `[1]` shield, an arrow at the outgoing arm's own angle (to the nearest 15 degrees, so two arms on the right
+  can be told apart), the distance actually driven back to Route 1 along the route, and `ROUTE 1` underneath;
+- its back is bare metal: only the driver it is meant for can read it;
 - one board per approach that has an outgoing arm back to Route 1: two at a T, three at a 4-way crossing. The arm that
   already points at Route 1 gets none (for a driver coming from that side, Route 1 is behind them);
 - the way back is the shortest actual route distance among the junction's arms, following the same straightest-continuation

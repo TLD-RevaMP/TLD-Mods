@@ -15,7 +15,7 @@ namespace RoadSigns
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "tldrevamp.roadsigns";
-        public const string Version = "0.2.0";
+        public const string Version = "0.3.0";
         /// The TLD Revamp mod API this needs: 9, the road atlas.
         public const int NeedsApi = 9;
         internal static ManualLogSource Log;
@@ -31,6 +31,8 @@ namespace RoadSigns
                 return;
             }
             Mod = MpApi.RegisterMod("roadsigns", "Road Signs", Version);
+            var corners = Config.Bind("Signs", "CornerSigns", true, "Yellow warning signs before tight corners, with the corner's shape and a comfortable speed.");
+            CornerSigns.On = corners.Value; corners.SettingChanged += (_, _2) => CornerSigns.On = corners.Value;
             RouteNumbers.Init();
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
             var go = new GameObject("RoadSignsRunner") { hideFlags = HideFlags.HideAndDontSave };
@@ -64,6 +66,7 @@ namespace RoadSigns
             }
             try { RouteNumbers.Tick(); } catch (System.Exception e) { Plugin.Log.LogError("route numbers: " + e.Message); }
             try { Retro.Tick(); } catch (System.Exception e) { Plugin.Log.LogError("retro: " + e.Message); }
+            try { CornerSigns.Tick(); } catch (System.Exception e) { CornerSigns.On = false; Plugin.Log.LogError("corner signs, off now: " + e); }
             try { Signs.Tick(); }
             catch (System.Exception e)
             {
