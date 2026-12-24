@@ -7,7 +7,7 @@ Shader "Biomes/River"
     Properties
     {
         _Color ("Deep water", Color) = (0.035, 0.19, 0.24, 1)
-        _Shallow ("Shallow water", Color) = (0.13, 0.31, 0.30, 1)
+        _Shallow ("Shallow water", Color) = (0.07, 0.27, 0.31, 1)
         _Ripples ("Ripples: slope in rg, height in a", 2D) = "gray" {}
         _Waves ("Ripples' strength", Float) = 1
         _Gloss ("Smoothness", Range(0,1)) = 0.9
@@ -42,8 +42,8 @@ Shader "Biomes/River"
             float2 slope = (big.rg * 2 - 1) * 0.30 + (small.gr * 2 - 1) * 0.22;
             slope *= _Waves * (0.35 + 0.5 * saturate(speed) + 0.9 * steep) * saturate(depth * 4 + 0.25);
             o.Normal = normalize(float3(slope, 1));
-            // (water swallows red first: the sunlit reddish bed must be gone within a couple of metres, or a river looks like tarmac)
-            float murk = 1 - exp(-depth * 2.1);
+            // (water swallows red first: the sunlit reddish bed must be gone within half a metre, or a river looks like tarmac and a creek like a path)
+            float murk = 1 - exp(-depth * 5.5);
             // rapids: fine white crests, more of them the steeper it is, none in a gently falling river
             float foam = 0;
             if (steep > 0.02)
@@ -51,9 +51,9 @@ Shader "Biomes/River"
                 float fine = Drift(IN.place.yx + 3.7, flow.yx, 0.85, 1.4).a, mid = small.a;
                 foam = smoothstep(0.60, 0.86, fine * 0.45 + mid * 0.35 + big.a * 0.20 + 0.10 * steep) * steep * 0.55;
             }
-            o.Albedo = lerp(lerp(_Shallow.rgb, _Color.rgb, murk), float3(0.80, 0.85, 0.85), foam);
+            o.Albedo = lerp(lerp(_Shallow.rgb, _Color.rgb, 1 - exp(-depth * 1.6)), float3(0.80, 0.85, 0.85), foam);
             o.Metallic = 0; o.Smoothness = lerp(_Gloss, 0.35, foam); o.Occlusion = 1;
-            o.Alpha = max(lerp(0.22, 0.985, murk), foam);
+            o.Alpha = max(lerp(0.25, 0.985, murk), foam);
             // the sky in it, more the flatter one looks along it (the game's own reflection picture is grey)
             float along = pow(1 - saturate(dot(normalize(IN.viewDir), o.Normal)), 4);
             o.Emission = IN.sky * float3(0.55, 0.85, 1.15) * (0.03 + 0.42 * along) * (1 - foam);
