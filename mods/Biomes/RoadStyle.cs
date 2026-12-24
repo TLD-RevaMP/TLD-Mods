@@ -24,7 +24,7 @@ namespace Biomes
         static ConfigEntry<Core.Water.RiverStyles> _rivers;
 
         /// The rivers for new games (Core.Water.Use; a save keeps its own).
-        public static Core.Water.RiverStyles RiversForNewGames => _rivers != null ? _rivers.Value : Core.Water.RiverStyles.Repaired;
+        public static Core.Water.RiverStyles RiversForNewGames => _rivers != null ? _rivers.Value : Core.Water.RiverStyles.Long;
 
         /// The rivers of the world that runs now.
         public static Core.Water.RiverStyles RiversCurrent = Core.Water.RiverStyles.Classic;
@@ -51,9 +51,10 @@ namespace Biomes
                 "crossing canyons on short bridges and running beside them along the rim; Ramp = it goes down into the canyons " +
                 "it crosses, made shallower and wider there with long gentle walls; Floor = it goes down to the canyon floors " +
                 "(worlds made before December 15th).");
-            _rivers = cfg.Bind("World", "Rivers", Core.Water.RiverStyles.Repaired,
-                "The rivers, for NEW games (a save keeps its own): Repaired = rivers that run on unbroken through hills, swamps " +
-                "and past the road (the default since December 20th); Classic = the older rivers, which break into pieces " +
+            _rivers = cfg.Bind("World", "RiversForNewGames", Core.Water.RiverStyles.Long,
+                "The rivers, for NEW games (a save keeps its own): Long = long rivers you can follow into the distance, through " +
+                "every land but mountains, mesas, canyons, dunes and salt flats; Repaired = the same rivers, ending at steep " +
+                "land and badlands too (Biomes 0.1.0); Classic = the older rivers, which break into pieces " +
                 "(worlds made before December 20th); Network = fewer rivers, each one continuous line across the land, " +
                 "straight where it passes the road (experimental).");
             MpApi.RegisterSetting(mod, "rivers", () => RiversCurrent.ToString(), v =>
@@ -74,6 +75,33 @@ namespace Biomes
                 Plugin.Log.LogWarning($"the host's world has {s} roads, this game made {Current}: set Biomes' Roads to {s} and join again");
             });
         }
+
+        static System.Reflection.PropertyInfo _hostOptions;
+
+        /// What the running world was made with, for joiners (TerrainSource.WorldOptions, TLD Revamp API 11).
+        public static string Options() => "roads=" + Current + " canyon=" + Core.Landforms.CanyonRoad + " rivers=" + RiversCurrent;
+
+        /// Both sides by reflection: Biomes still loads on a TLD Revamp without them (a joiner is then only told, above).
+        public static void BindOptions(params TerrainSource[] sources)
+        {
+            _hostOptions = typeof(TerrainApi).GetProperty("HostOptions");
+            var f = typeof(TerrainSource).GetField("WorldOptions");
+            if (f != null) foreach (var s in sources) f.SetValue(s, (Func<string>)Options);
+        }
+
+        /// Joining: the host's choices in place of this player's own. From another machine: only known names are taken.
+        public static void TakeHost(ref Styles roads, ref Core.Landforms.CanyonRoads canyon, ref Core.Water.RiverStyles rivers)
+        {
+            if (!(_hostOptions?.GetValue(null) is string all)) return;
+            foreach (var part in all.Split(' '))
+            {
+                int i = part.IndexOf('='); if (i < 0) continue;
+                string k = part.Substring(0, i), v = part.Substring(i + 1);
+                if (k == "roads") Known(v, ref roads); else if (k == "canyon") Known(v, ref canyon); else if (k == "rivers") Known(v, ref rivers);
+            }
+        }
+
+        static void Known<T>(string v, ref T to) where T : struct { if (Enum.IsDefined(typeof(T), v)) to = (T)Enum.Parse(typeof(T), v); }
 
         /// Tests (the bridge): set the setting for new games.
         public static string Choose(string s)

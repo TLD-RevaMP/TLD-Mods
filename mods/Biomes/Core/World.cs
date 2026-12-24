@@ -185,6 +185,10 @@ namespace Biomes.Core
         /// The road's point nearest to x/z (in the game: RoadLine.Nearest; off-game the road is the line x = 0).
         public NearestFunc RoadNearest;
 
+        /// How high a river may stand at x/z for all the roads round it (in the game's crossroads: RoadLine.RiverRoom; null or
+        /// NaN: by the nearest road, Core.Water.SteppedBase).
+        public Func<double, double, double> RiverRoom;
+
         /// Beyond this distance from the road a ford's dip no longer shapes the ground (RoadSide's blend is small there).
         public const double FordDipReach = 20;
 
@@ -343,6 +347,9 @@ namespace Biomes.Core
 
         /// Crossroads worlds (side roads run every way): roads take their height from the land in their corridor
         /// averaged over a disc of RoadSpan (the centre and two rings, 17 samples), not along the north-south line.
+        /// Room for the places where roads meet (crossroads worlds made since 2026-12-23); null: none is made.
+        public Junctions Junctions { get => _junctions; set { _junctions = value; Forms.Junctions = value; } }
+        Junctions _junctions;
         public bool Crossroads { get => _crossroads; set { _crossroads = value; Forms.Crossroads = value; } }
         bool _crossroads;
         /// Cached on a 50 m grid (the game asks for a road height at every point of every road it lays: worked out

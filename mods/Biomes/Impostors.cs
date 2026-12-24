@@ -13,7 +13,7 @@ namespace Biomes
     /// The picture is taken once per template when it is made: a copy of the tree, unlit (its own colours, no lighting
     /// baked in), rendered from the side by an orthographic camera into a texture with a clear background. The cards are
     /// lit like the leaves (normals up and out), so far trees darken and brighten with the day like near ones.
-    public static class Impostors
+    public static partial class Impostors
     {
         public static int Made, Failed;
         public static string LastError = "";
@@ -23,6 +23,11 @@ namespace Biomes
 
 
         /// Each template's picture and its size (the far forest packs the pictures into one texture).
+        /// Each template's second picture: its normals as the picture sees them, in alpha the light its crown lets through (none
+        /// without Biomes' shaders). The same size as the first.
+        public static readonly Dictionary<GameObject, Color32[]> Normals = new Dictionary<GameObject, Color32[]>();
+        /// How much of the light a metre of crown overhead takes.
+        public static float CrownTakes = 0.16f;
         public static readonly Dictionary<GameObject, (Texture2D tex, Bounds bounds)> Info = new Dictionary<GameObject, (Texture2D, Bounds)>();
 
         /// Take a finished template's picture (root with a child "mesh" holding the MeshFilter/MeshRenderer), for the
@@ -35,9 +40,10 @@ namespace Biomes
                 var mr = template.GetComponentInChildren<MeshRenderer>(true);
                 var mf = mr != null ? mr.GetComponent<MeshFilter>() : null;
                 if (mf == null || mf.sharedMesh == null) return;
-                var tex = Picture(mr, mf, out Bounds b);
+                var tex = Picture(template, mr, mf, out Bounds b, out var normals);
                 if (tex == null) { Failed++; return; }
                 Info[template] = (tex, b);
+                if (normals != null) Normals[template] = normals; else Normals.Remove(template);
                 Made++;
             }
             catch (Exception e) { Failed++; LastError = e.Message; Plugin.Once("impostor", e); }
@@ -45,8 +51,9 @@ namespace Biomes
 
         /// The tree drawn from the side in plain white light, on a clear background: its own colours and its leaves'
         /// cut-out shape.
-        static Texture2D Picture(MeshRenderer mr, MeshFilter mf, out Bounds b)
+        static Texture2D Picture(GameObject template, MeshRenderer mr, MeshFilter mf, out Bounds b, out Color32[] normals)
         {
+            normals = null;
             b = mf.sharedMesh.bounds;
             var offset = mf.transform.localPosition;
             b.center += offset;
@@ -126,6 +133,8 @@ namespace Biomes
                 RenderTexture.active = rt;
                 tex = new Texture2D(tw, th, TextureFormat.RGBA32, true) { name = "impostor " + mr.name, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear };
                 tex.ReadPixels(new Rect(0, 0, tw, th), 0, 0);
+                if (Shaders.ImpostorNormal != null) normals = NormalShot(cam, shotR, shotMats, tex, h / th);
+                if (Shaders.TreeViews != null && Shaders.ImpostorNormal != null) TakeViews(template, mf.sharedMesh, offset, b, far, go.transform, cam, shotR, shotMats, tex);
                 Bleed(tex);
                 Dither(tex);
                 tex.Apply(true, false);   // kept readable: the far forest packs the pictures into one texture
@@ -145,6 +154,41 @@ namespace Biomes
                 foreach (var m in shotMats) UnityEngine.Object.DestroyImmediate(m);
             }
             return tex;
+        }
+
+        /// The same shot again with Biomes/ImpostorNormal, and each pixel's shade by the crown above it in the picture.
+        static Color32[] NormalShot(Camera cam, MeshRenderer r, List<Material> made, Texture2D colour, float metres)
+        {
+            int w = colour.width, h = colour.height; var mats = r.sharedMaterials; var ns = new Material[mats.Length];
+            for (int k = 0; k < mats.Length; k++)
+            {
+                bool cut = mats[k].IsKeywordEnabled("_ALPHATEST_ON") || mats[k].renderQueue >= 2450 && mats[k].HasProperty("_Cutoff");
+                ns[k] = new Material(Shaders.ImpostorNormal) { mainTexture = mats[k].mainTexture };
+                ns[k].SetFloat("_Cutoff", cut && mats[k].HasProperty("_Cutoff") ? mats[k].GetFloat("_Cutoff") : 0f);
+                made.Add(ns[k]);
+            }
+            var rt = RenderTexture.GetTemporary(w, h, 16, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+            var was = cam.targetTexture; var active = RenderTexture.active; r.sharedMaterials = ns; cam.targetTexture = rt;
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
+            try { cam.Render(); RenderTexture.active = rt; t.ReadPixels(new Rect(0, 0, w, h), 0, 0); }
+            finally { RenderTexture.active = active; cam.targetTexture = was; r.sharedMaterials = mats; RenderTexture.ReleaseTemporary(rt); }
+            var n = t.GetPixels32(); UnityEngine.Object.DestroyImmediate(t);
+            var c = colour.GetPixels32(); var open = new float[n.Length];
+            for (int x = 0; x < w; x++)
+            {
+                float over = 0;
+                for (int y = h - 1; y >= 0; y--) { int i = y * w + x; open[i] = Mathf.Exp(-CrownTakes * over); if (c[i].a >= 100) over += metres; }
+            }
+            var o = new Color32[n.Length];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    float s = 0; int m = 0;   // (columns side by side differ by single leaves: smoothed over 7)
+                    for (int d = -3; d <= 3; d++) if (x + d >= 0 && x + d < w) { s += open[y * w + x + d]; m++; }
+                    int i = y * w + x; var q = n[i].a >= 100 ? n[i] : new Color32(128, 230, 204, 0);
+                    q.a = (byte)Mathf.RoundToInt(255f * s / m); o[i] = q;
+                }
+            return o;
         }
 
         /// Clear pixels take the colour of a covered neighbour, so the mipmaps of the far cards do not fade the leaves'

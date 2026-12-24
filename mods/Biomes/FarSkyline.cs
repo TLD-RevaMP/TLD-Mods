@@ -126,6 +126,13 @@ namespace Biomes
             static Exception Finalizer(Exception __exception) { _spacing = 0; return __exception; }
         }
 
+        /// The distant layer's own height at one of its points (spacing s), asked from outside a tile's build (FarWater).
+        public static double PointHeight(Core.World w, double x, double z, float s)
+        {
+            float was = _spacing; _spacing = s;
+            try { return Height(w, x, z); } finally { _spacing = was; }
+        }
+
         /// The ground's height at x, z for the tile being built on this thread (Landscape.Ground).
         public static double Height(Core.World w, double x, double z)
         {

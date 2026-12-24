@@ -133,7 +133,7 @@ namespace Biomes.Core
             // past crests where every road climbs them (crossroads worlds: 12 % over 100 m)
             var fw = WeightsAt != null ? WeightsAt(x, z) : default;
             double foot = Noise.SmoothStep(0, 0.05, fw.Of(Biome.Mountains) + fw.Of(Biome.ExtremePeaks));
-            return Math.Min(c, Noise.Lerp(Crossroads ? 0.66 : 1, 0.5, foot));
+            return Math.Min(c, Noise.Lerp(Crossroads && LinkDistance == null ? 0.66 : 1, 0.5, foot));
         }
 
         // flat, rolling, crests, hilly
@@ -177,7 +177,8 @@ namespace Biomes.Core
             double v = f != null ? f(x, z) : 1;
             // (none by the road's dots either, where its links start and end at a fixed height: a short hill beside a
             // dot made a planned road cut 17 m into it, seed 1 at 348 km; as the peaks' moraines)
-            if (DotLine != null) { var (_, gap) = DotLine(z); v *= Noise.SmoothStep(120, 400, gap); }
+            if (DotDistance != null) v *= Noise.SmoothStep(120, 400, DotDistance(x, z));
+            else if (DotLine != null) { var (_, gap) = DotLine(z); v *= Noise.SmoothStep(120, 400, gap); }
             _srv = v; _srOwner = this; _srx = x; _srz = z;
             return _srv;
         }
@@ -253,7 +254,8 @@ namespace Biomes.Core
             double gaps = Noise.SmoothStep(-0.15, 0.2, Noise.Fbm(x + 917, z - 433, 450, 2, S(97)));
             // (none by the road's dots, where its links start and end at a fixed height: a dot on a ridge was an 18 m
             // cutting)
-            if (DotLine != null) { var (_, gap) = DotLine(z); gaps *= Noise.SmoothStep(120, 400, gap); }
+            if (DotDistance != null) gaps *= Noise.SmoothStep(120, 400, DotDistance(x, z));
+            else if (DotLine != null) { var (_, gap) = DotLine(z); gaps *= Noise.SmoothStep(120, 400, gap); }
             double along = Noise.Fbm(5555.5, z, 2400, 2, S(95));   // rises and dips along the valley, the same across it
             return FloorReliefScale * (MoundHeight * mounds + MoraineHeight * ridges * gaps + AlongHeight * along);
         }
@@ -279,10 +281,12 @@ namespace Biomes.Core
             double weave = 520 * Noise.Fbm(x, z, 1600, 3, S(74));
             bool line = Router.On && !Crossroads;
             double dotGap = 1e9;
-            double vd = line ? ValleyDistance(x, z, out dotGap) : roadDist;
+            // (a planned crossroads world: a valley along every road's straight line, as wide as the planner needs)
+            bool net = LinkDistance != null;
+            double vd = line ? ValleyDistance(x, z, out dotGap) : net ? LinkDistance(x, z) : roadDist;
             // the floor ~0.45-0.7 km either side (a valley, not a slot: 2026-12-14), the walls rising over ~2.4 km
-            double half = line ? ValleyHalf(z) : 350;
-            double t = Noise.Clamp01((vd - half - Math.Max(-150, weave)) / (line ? 2400 : 1700));
+            double half = line ? ValleyHalf(z) : net ? 550 : 350;
+            double t = Noise.Clamp01((vd - half - Math.Max(-150, weave)) / (line ? 2400 : net ? 2000 : 1700));
             double trough = TroughHeight * t * t * (3 - 2 * t) * (0.55 + 0.45 * t);
             // where it cuts a mountain its wall is the face you see: ribs and gullies on it, not a smooth plane (a flat-faced
             // block on the valley side, 2026-12-14)
@@ -560,6 +564,7 @@ namespace Biomes.Core
         /// Ridged peaks, lowered into a saddle along the main road (the pass).
         double Mountains(double x, double z, double roadDist)
         {
+            if (LinkDistance != null) roadDist = Math.Min(roadDist, LinkDistance(x, z));   // (the pass is there before its road is planned)
             double wx = x + 900 * Noise.Fbm(x, z, 9000, 2, S(40));
             // near the road only the big shapes: the fine crags would make the pass too steep to drive
             double near = Noise.SmoothStep(300, 2500, roadDist);
@@ -621,6 +626,7 @@ namespace Biomes.Core
             double depth = 140 + 70 * Noise.To01(Noise.Fbm(x, z, 7000, 2, S(65)));
             depth *= 0.35 + 0.65 * Noise.SmoothStep(400, 3000, roadDist);  // 50-75 m deep where the road crosses
             double fade = RimRoad(x, z, wx, wz, roadDist, ref width);
+            if (Junctions != null) depth *= Junctions.Canyon(x, z);
             main = Profile(n / width) * depth * fade;
             side = Profile(s / (width * 0.5)) * depth * 0.45 * Noise.To01(Noise.Fbm(x, z, 3000, 2, S(66)) + 0.2);
         }
@@ -637,6 +643,15 @@ namespace Biomes.Core
         public static CanyonRoads CanyonRoad = CanyonRoads.Rim;
         public static double RimClear = 90, RimReach = 320, RimNarrow = 0.25, RampWiden = 2.6, RampDepth = 0.55, RimAcross0 = 0.4, RimAcross1 = 0.65;
 
+        /// Crossroads worlds: the directions of the roads within 700 m of a point, as the mean of dx*dx and dx*dz over them
+        /// (each road's unit direction where it is nearest, weighted by how near); null: the main road's dots' line.
+        public delegate void AxisFunc(double x, double z, out double xx, out double xz);
+        public AxisFunc Axis;
+        /// Planned crossroads worlds (the game's RoadNet): the distance to the nearest road's straight line, and to the
+        /// nearest dot; null elsewhere.
+        public Func<double, double, double> LinkDistance, DotDistance;
+        public Junctions Junctions;
+
         /// The main canyon near the road in Rim: its width (narrowed where it crosses the road) and how much of its depth
         /// is left (none beside the road where it runs along it). 1 and the width as it is elsewhere.
         double RimRoad(double x, double z, double wx, double wz, double roadDist, ref double width)
@@ -652,6 +667,13 @@ namespace Biomes.Core
             if (dl != null) { double a = dl(z - 150).x, b = dl(z + 150).x; if (!double.IsNaN(a) && !double.IsNaN(b)) { rdx = (b - a) / 300; double l = Math.Sqrt(rdx * rdx + 1); rdx /= l; rdz = 1 / l; } }
             // 1: the canyon crosses the road square; 0: it runs along it
             double across = g > 1e-12 ? Math.Abs(gx * rdx + gz * rdz) / g : 1;
+            if (Axis != null && g > 1e-12)
+            {
+                // side roads run every way: against the roads near here, the nearest counting most (the main road's
+                // direction alone let a canyon run on under a side road along it: kilometres of bridge)
+                Axis(x, z, out double xx, out double xz);
+                across = Math.Sqrt(Math.Max(0, Math.Min(1, (gx * gx * xx + 2 * gx * gz * xz + gz * gz * (1 - xx)) / (g * g))));
+            }
             double crossing = Noise.SmoothStep(RimAcross0, RimAcross1, across);
             double near = 1 - Noise.SmoothStep(150, 600, roadDist);
             double along = Noise.SmoothStep(RimClear, RimReach, roadDist);
@@ -672,6 +694,7 @@ namespace Biomes.Core
             double width = 0.045 + 0.04 * Noise.To01(Noise.Fbm(x, z, 8000, 2, S(64)));
             depth = 140 + 70 * Noise.To01(Noise.Fbm(x, z, 7000, 2, S(65)));
             depth *= 0.35 + 0.65 * Noise.SmoothStep(400, 3000, roadDist);
+            if (Junctions != null) depth *= Junctions.Canyon(x, z);
             t = n / width;
         }
 
@@ -687,6 +710,7 @@ namespace Biomes.Core
             double depth = 140 + 70 * Noise.To01(Noise.Fbm(x, z, 7000, 2, S(65)));
             depth *= 0.35 + 0.65 * Noise.SmoothStep(400, 3000, roadDist);
             double fade = RimRoad(x, z, wx, wz, roadDist, ref width);
+            if (Junctions != null) depth *= Junctions.Canyon(x, z);
             double rough = Noise.SmoothStep(40, 150, roadDist);
             double main = RoughProfile(n / width, x, z, rough) * depth * fade;
             double side = RoughProfile(s / (width * 0.5), x + 911, z - 377, rough) * depth * 0.45 * Noise.To01(Noise.Fbm(x, z, 3000, 2, S(66)) + 0.2);

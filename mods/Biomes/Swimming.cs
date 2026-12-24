@@ -44,9 +44,11 @@ namespace Biomes
             if (p.Bsitting || p.ladder || kaposztaleves.s.settings.fly) { Leave(p); return; }
             var head = mainscript.GlobalFromUnityPos(p.Cam.transform.position);
             double level = w.WaterLevel(head.x, head.z);
+            // under ice there is water too: it reaches up to the ice's underside, which holds a swimmer down
+            if (!double.IsNaN(level) && w.Waters.Frozen(head.x, head.z)) level = head.y < level ? level - WaterSurfaces.IceThick : double.NaN;   // (on it: walked on)
             LevelHere = level;
             HeadDepth = double.IsNaN(level) ? 0 : level - head.y;
-            if (double.IsNaN(level) || w.Waters.Frozen(head.x, head.z)) { Leave(p); return; }   // ice: walked on
+            if (double.IsNaN(level)) { Leave(p); return; }
             Hook();
             float dt = Time.deltaTime;
             bool chest = head.y - ChestBelowHead < level;

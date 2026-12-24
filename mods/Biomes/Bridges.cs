@@ -120,7 +120,7 @@ namespace Biomes
                             // flight on the main thread, in bursts twice a second, 2026-12-14)
                             var bones = new List<Vector3d>(el.bonePos);
                             var w = Landscape.World;
-                            _waiting.Add((el, bones, System.Threading.Tasks.Task.Run(() => Over(w, bones))));
+                            _waiting.Add((el, bones, System.Threading.Tasks.Task.Run(() => Checked(w, bones))));
                         }
                     }
                 }
@@ -135,8 +135,8 @@ namespace Biomes
             _seen.Clear(); _next = 0;
         }
 
-        static readonly List<(roadGenScript.roadElementClass el, List<Vector3d> bones, System.Threading.Tasks.Task<bool[]> job)> _waiting =
-            new List<(roadGenScript.roadElementClass, List<Vector3d>, System.Threading.Tasks.Task<bool[]>)>();
+        static readonly List<(roadGenScript.roadElementClass el, List<Vector3d> bones, System.Threading.Tasks.Task<Check> job)> _waiting =
+            new List<(roadGenScript.roadElementClass, List<Vector3d>, System.Threading.Tasks.Task<Check>)>();
 
         /// Which bones stand over a gap (worker thread).
         internal static bool[] Over(Core.World w, List<Vector3d> bones)
@@ -146,9 +146,53 @@ namespace Biomes
             return over;
         }
 
-        static void Build(roadGenScript.roadElementClass el, List<Vector3d> bones, bool[] over)
+        /// What a piece's bridge is built from (worked out on a worker): its bones over a gap; in crossroads worlds also the
+        /// parapets' lengths another road runs through, left open (walls stood across the other roads of an intersection
+        /// beside a bridge), and the intersection itself where it stands over a gap (a round slab closes the wedges
+        /// between the roads' square ends, a parapet along its rim where no road leaves).
+        sealed class Check { public bool[] Over; public List<(int seg, float side, float t0, float t1)> Walls; public List<(Vector3d at, bool[] rim)> Slabs; }
+
+        const double Opening = 5.35, WallStep = 1.5;   // a road's half width and a little: a wall nearer than this to another road's middle is in its way
+        const int Rim = 32;
+
+        static Check Checked(Core.World w, List<Vector3d> bones)
         {
-            var w = Landscape.World;
+            var c = new Check { Over = Over(w, bones) };
+            if (!RoadLine.Cross || !Array.Exists(c.Over, o => o)) return c;
+            var own = RoadLine.RoadOf(bones); if (own.path == null) return c;
+            c.Walls = new List<(int, float, float, float)>(); c.Slabs = new List<(Vector3d, bool[])>();
+            double off = DeckWidth * 0.5 - ParapetThickness * 0.5;
+            for (int i = 0; i + 1 < bones.Count; i++)
+            {
+                if (!c.Over[i] && !c.Over[i + 1]) continue;
+                double dx = bones[i + 1].x - bones[i].x, dz = bones[i + 1].z - bones[i].z, len = Math.Sqrt(dx * dx + dz * dz); if (len < 0.01) continue;
+                int n = Math.Max(1, (int)Math.Ceiling(len / WallStep));
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    int from = -1;
+                    for (int k = 0; k <= n; k++)
+                    {
+                        double t = (k + 0.5) / n, x = bones[i].x + dx * t + side * off * dz / len, z = bones[i].z + dz * t - side * off * dx / len;
+                        bool wall = k < n && RoadLine.OtherRoad(x, z, own, 12) >= Opening;
+                        if (wall && from < 0) from = k;
+                        if (!wall && from >= 0) { c.Walls.Add((i, side, (float)from / n, (float)k / n)); from = -1; }
+                    }
+                }
+            }
+            for (int e = 0; e < bones.Count; e += Math.Max(1, bones.Count - 1))
+            {
+                // (each dot's slab by the lowest road there, so it is made once)
+                if (!c.Over[e] || !RoadLine.EndsAt(bones[e].x, bones[e].z, own, out bool first, out int roads) || !first || roads < 3) continue;
+                var rim = new bool[Rim]; double rr = off;
+                for (int k = 0; k < Rim; k++) { double a = 2 * Math.PI * (k + 0.5) / Rim; rim[k] = RoadLine.OtherRoad(bones[e].x + rr * Math.Sin(a), bones[e].z + rr * Math.Cos(a), (null, -1), 12) >= Opening; }
+                c.Slabs.Add((bones[e], rim));
+            }
+            return c;
+        }
+
+        static void Build(roadGenScript.roadElementClass el, List<Vector3d> bones, Check check)
+        {
+            var w = Landscape.World; var over = check.Over;
             bool any = false;
             for (int i = 0; i < over.Length; i++) any |= over[i];
             if (!any) return;
@@ -173,11 +217,28 @@ namespace Biomes
                 var rot = Quaternion.LookRotation(d / len, Vector3.up);
                 Vector3 mid = (a + b) * 0.5f, right = rot * Vector3.right, up = rot * Vector3.up;
                 mb.Box(mid - up * (DeckThickness * 0.5f + 0.05f), rot, new Vector3(DeckWidth, DeckThickness, len + 0.3f));
-                if (Plain) continue;
+                if (Plain || check.Walls != null) continue;
                 foreach (float side in new[] { -1f, 1f })
                     mb.Box(mid + right * side * (DeckWidth * 0.5f - ParapetThickness * 0.5f) + up * (ParapetHeight * 0.5f - 0.05f), rot,
                            new Vector3(ParapetThickness, ParapetHeight, len + 0.3f));
             }
+
+            if (check.Walls != null && !Plain)
+                foreach (var (i, side, t0, t1) in check.Walls)
+                {
+                    Vector3 a = mainscript.UnityPosFromGlobal(bones[i]), b = mainscript.UnityPosFromGlobal(bones[i + 1]), d = b - a; float len = d.magnitude; if (len < 0.01f) continue;
+                    var rot = Quaternion.LookRotation(d / len, Vector3.up); float grow = (t0 <= 0 ? 0.15f : 0) + (t1 >= 1 ? 0.15f : 0);
+                    mb.Box(Vector3.Lerp(a, b, (t0 + t1) * 0.5f) + rot * Vector3.right * side * (DeckWidth * 0.5f - ParapetThickness * 0.5f) + rot * Vector3.up * (ParapetHeight * 0.5f - 0.05f), rot, new Vector3(ParapetThickness, ParapetHeight, len * (t1 - t0) + grow));
+                }
+            if (check.Slabs != null)
+                foreach (var (at, rim) in check.Slabs)
+                {
+                    var c = mainscript.UnityPosFromGlobal(at) - Vector3.up * 0.06f;   // (a hair under the decks' tops: no flicker)
+                    mb.Prism(c - Vector3.up * DeckThickness, c, DeckWidth * 0.5f, Rim); mb.Disc(c, DeckWidth * 0.5f, Rim, true); mb.Disc(c - Vector3.up * DeckThickness, DeckWidth * 0.5f, Rim, false);
+                    float rad = DeckWidth * 0.5f - ParapetThickness * 0.5f, l = 2 * Mathf.PI * rad / Rim + 0.05f;
+                    for (int k = 0; k < Rim && !Plain; k++)
+                        if (rim[k]) { var rot = Quaternion.Euler(0, 360f * (k + 0.5f) / Rim, 0); mb.Box(c + rot * Vector3.forward * rad + Vector3.up * (ParapetHeight * 0.5f), rot, new Vector3(l, ParapetHeight, ParapetThickness)); }
+                }
 
             // piers: one every PierSpacing metres along the bridge, where the deck stands high enough
             double run = PierSpacing * 0.5;   // the first one half a spacing in
@@ -291,6 +352,16 @@ namespace Biomes
                     var n = ((o0 + o1) * 0.5f).normalized;
                     Quad(bottom + o0, bottom + o1, top + o1, top + o0, n, edge, h);
                 }
+            }
+
+            /// A flat round plate, facing up or down.
+            public void Disc(Vector3 c, float r, int sides, bool up)
+            {
+                int s = _v.Count; var n = up ? Vector3.up : Vector3.down;
+                _v.Add(c - _origin); _n.Add(n); _uv.Add(Vector2.zero);
+                for (int k = 0; k <= sides; k++) { float a = 2 * Mathf.PI * k / sides; var o = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a)) * r; _v.Add(c + o - _origin); _n.Add(n); _uv.Add(new Vector2(o.x, o.z) / _tile); }
+                for (int k = 1; k <= sides; k++) { _t.Add(s); _t.Add(up ? s + k : s + k + 1); _t.Add(up ? s + k + 1 : s + k); }
+                Pieces++;
             }
 
             public Mesh Mesh(string name)

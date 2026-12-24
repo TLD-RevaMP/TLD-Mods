@@ -157,7 +157,7 @@ namespace Biomes
         /// The same landscape with side roads (milestone 5): the game's crossroads layout, every road shaping the land.
         public static readonly TerrainSource CrossSource = new TerrainSource
         {
-            Id = "biomes-crossroads",
+            Id = "biomes-crossroads-2",
             Name = "Biomes (crossroads)",
             MainRoadOnly = false,
             SettingsPlugin = Plugin.Guid,
@@ -169,13 +169,59 @@ namespace Biomes
             BiomeNumberNoSnow = c => BiomeNumber(c, false),
         };
 
+        /// The crossroads worlds made with Biomes 0.1.0 (no room for junctions: Core.Junctions): registered only when such
+        /// a save is loaded or such a host joined, so the new-game screen offers one crossroads landscape.
+        public static readonly TerrainSource OldCrossSource = new TerrainSource
+        {
+            Id = "biomes-crossroads",
+            Name = "Biomes (crossroads of 0.1)",
+            MainRoadOnly = false,
+            SettingsPlugin = Plugin.Guid,
+            Ground = Ground,
+            Road = Road,
+            RoadBlend = RoadBlend,
+            Colour = Colour,
+            BiomeNumber = c => BiomeNumber(c, true),
+            BiomeNumberNoSnow = c => BiomeNumber(c, false),
+            LinkReady = CrossSource.LinkReady,
+        };
+
         /// This world's source: crossroads or main road only.
-        public static TerrainSource Chosen => Crossroads ? CrossSource : Source;
+        public static TerrainSource Chosen
+        {
+            get
+            {
+                if (!Crossroads) return Source;
+                if (WorldChoice.JunctionRoom) return CrossSource;
+                bool known = false; foreach (var s in TerrainApi.Sources) known |= s == OldCrossSource;
+                if (!known) { if (OldCrossSource.LinkReady == null) OldCrossSource.LinkReady = CrossSource.LinkReady; TerrainApi.Register(OldCrossSource); }
+                return OldCrossSource;
+            }
+        }
         public static bool Crossroads;
 
         static volatile World _world;
         static volatile terrainGenSettings _game;
         public static World World => _world;
+
+        /// Crossroads worlds with planned roads: the land of the far layer alone (a point every ~923 m, 15 to 72 km off). By
+        /// the straight links (RoadNet), not the planned roads, and with no river beds cut into it: each of its points had
+        /// every side road round it planned, 4-6 ms a point and over 2000 links in a world's first minute, and the last
+        /// tiles a joining player waits for came at one in 2.5 s (2026-12-23). A world of its own, so nothing worked out by
+        /// this rougher distance is kept for the land the players stand on.
+        static volatile World _farWorld;
+        public static volatile bool FarOwnLand = true;
+
+        static World FarLand(int seed)
+        {
+            var w = new World(seed) { Crossroads = true, ShapeRoadSides = false };
+            w.RoadDistance = RoadNet.Distance;
+            w.RoadY = (x, z) => double.NaN;
+            w.Forms.DotLine = RoadLine.DotLine; w.Forms.DotLink = RoadLine.DotLink; w.Forms.GameHills = GameHills;
+            w.Forms.Axis = RoadNet.Axis; w.Forms.LinkDistance = RoadNet.Distance; w.Forms.DotDistance = RoadNet.DotDistance;
+            w.Regions.BandDistance = RoadNet.Distance;
+            return w;
+        }
 
         /// Shape the ground beside the road to it (World.RoadSide); off only for comparisons in tests (next world).
         public static volatile bool ShapeSides = true;
@@ -192,7 +238,7 @@ namespace Biomes
             w.Forms.DotLink = RoadLine.DotLink;
             if (!crossroads)
                 w.Regions.BandDistance = (x, z) => { var (lx, _) = RoadLine.DotLine(z); return Math.Abs(x - (double.IsNaN(lx) ? 0 : lx)); };
-            w.RoadNearest = RoadLine.Nearest;
+            w.RoadNearest = RoadLine.Nearest; w.RiverRoom = RoadLine.RiverRoom;
             w.Crossroads = crossroads;
             w.RoadDirection = RoadLine.Direction;
             w.ShapeRoadSides = ShapeSides;
@@ -201,12 +247,23 @@ namespace Biomes
             // RoadY: the road without the dips at fords (World.RoadSurface adds them from their own formula: RoadY's 20 m
             // path and grid would blur a 36 m dip)
             RoadLine.RoadLayer = w.RoadHeightPlain;
+            if (crossroads && WorldChoice.JunctionRoom)
+            {
+                w.Junctions = new Junctions(RoadNet.JunctionsIn, w.Waters.BareRiverLine, w.Waters.BareCreekLine);
+                w.Forms.Axis = RoadNet.Axis;
+                w.Forms.LinkDistance = RoadNet.Distance;
+                w.Forms.DotDistance = RoadNet.DotDistance;
+                w.Regions.BandDistance = RoadNet.Distance;
+                w.Routes.Others = RoadNet.Others;
+                w.Routes.Heading = RoadNet.Heading;
+            }
             RoadLine.BlendLayer = w.RoadBlend;
+            _farWorld = crossroads && WorldChoice.JunctionRoom ? FarLand(seed) : null;
             _world = w;
             ForgetMemo();
         }
 
-        public static void Stop() { _world = null; _game = null; RoadLine.RoadLayer = null; RoadLine.BlendLayer = null; ForgetMemo(); }
+        public static void Stop() { _world = null; _farWorld = null; _game = null; RoadLine.RoadLayer = null; RoadLine.BlendLayer = null; ForgetMemo(); }
 
         /// The last colour and road height asked on each thread, kept: the game asks twice at one point. Its road
         /// generation (roadClass.Generate) takes GetBiomeInt and then GetBiomeIntNoSnow of every road element's first
@@ -242,7 +299,8 @@ namespace Biomes
         {
             var w = _world;
             long t0 = TileProf.Start();
-            double h = w == null ? 0 : FarSkyline.Height(w, x, z);
+            var far = FarOwnLand && FarSkyline.Layer == 2 ? _farWorld : null;
+            double h = w == null ? 0 : far != null ? far.Uncarved(x, z, far.Regions.Weights(x, z)) : FarSkyline.Height(w, x, z);
             TileProf.Caller(TileProf.Ground, x, z, t0);
             TileProf.Add(TileProf.Ground, t0);
             return h;   // near tiles: the exact height; distant ones: the skyline kept
@@ -331,6 +389,9 @@ namespace Biomes
             long t0 = TileProf.Start();
             var w = _world;
             bool water = _roadGen == 0 || RoadStyle.RiversCurrent == Core.Water.RiverStyles.Classic;
+            // the distant land has a point every ~127 m: the few that fall on a river's bank made a row of sandy blotches
+            // along it, seen from the air (2026-12-23). Its rivers are FarWater's; the land there keeps its own colour.
+            if (FarSkyline.Layer != 0) water = false;
             int epoch = Volatile.Read(ref _memoEpoch), bands = Bands;
             bool grass = ForestGrass;
             Color c;

@@ -17,7 +17,7 @@ namespace Biomes
     /// Without the file (or on hardware that can't run it) everything stays as before: Standard and duplicated backs.
     public static class Shaders
     {
-        public static Shader TreeCut, Billboard;
+        public static Shader TreeCut, Billboard, ImpostorNormal, TreeBatch, TreeViews, River;
         public static string Status = "not loaded";
         static bool _tried;
 
@@ -44,7 +44,14 @@ namespace Biomes
                 if (sh == null) { Status = "no Biomes/TreeCut in the bundle"; return; }
                 if (!sh.isSupported) { Status = "Biomes/TreeCut not supported here"; return; }
                 TreeCut = sh;
-                foreach (var s2 in ab.LoadAllAssets<Shader>()) if (s2.name == "Biomes/CardBillboard" && s2.isSupported) Billboard = s2;
+                foreach (var s2 in ab.LoadAllAssets<Shader>())
+                {
+                    if (s2.name == "Biomes/CardBillboard" && s2.isSupported) Billboard = s2;
+                    if (s2.name == "Biomes/ImpostorNormal" && s2.isSupported) ImpostorNormal = s2;
+                    if (s2.name == "Biomes/TreeBatch" && s2.isSupported) TreeBatch = s2;
+                    if (s2.name == "Biomes/TreeViews" && s2.isSupported) TreeViews = s2;
+                    if (s2.name == "Biomes/River" && s2.isSupported) River = s2;
+                }
                 Status = "Biomes/TreeCut ready";
                 Plugin.Log.LogInfo("shaders: " + Status);
             }
@@ -58,6 +65,19 @@ namespace Biomes
             m.SetFloat("_Cutoff", 0.4f);
             m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
             return m;
+        }
+
+        /// A tree material for batches (GPU trees): the same look, lit by the sun there too (Biomes/TreeBatch); the material
+        /// itself without the shader.
+        public static Material Batch(Material m)
+        {
+            if (TreeBatch == null) return m;
+            bool cut = m.shader == TreeCut || m.IsKeywordEnabled("_ALPHATEST_ON");
+            var b = new Material(TreeBatch) { name = m.name + " batch", enableInstancing = true, color = m.color, mainTexture = m.mainTexture, mainTextureScale = m.mainTextureScale, mainTextureOffset = m.mainTextureOffset };
+            if (cut) { b.EnableKeyword("_ALPHATEST_ON"); b.SetFloat("_Cutoff", m.GetFloat("_Cutoff")); }
+            b.SetFloat("_Cull", m.shader == TreeCut ? (float)UnityEngine.Rendering.CullMode.Off : (float)UnityEngine.Rendering.CullMode.Back);
+            b.renderQueue = cut ? (int)UnityEngine.Rendering.RenderQueue.AlphaTest : (int)UnityEngine.Rendering.RenderQueue.Geometry;
+            return b;
         }
 
         /// A leaf (or card) material: the texture, alpha cut at `cutoff`, both sides, instanced.

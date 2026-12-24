@@ -74,7 +74,9 @@ namespace Biomes
                     b.NextLevel = Time.time + 0.25f;
                     var g = mainscript.GlobalFromUnityPos(rb.worldCenterOfMass);
                     b.Level = w.WaterLevel(g.x, g.z);
-                    b.Frozen = !double.IsNaN(b.Level) && w.Waters.Frozen(g.x, g.z);
+                    bool ice = !double.IsNaN(b.Level) && w.Waters.Frozen(g.x, g.z);
+                    b.Frozen = ice && g.y > b.Level;   // on the ice; under it is water
+                    if (ice && !b.Frozen) b.Level -= WaterSurfaces.IceThick;
                     w.Waters.Flow(g.x, g.z, out double fx, out double fz);
                     b.Flow = new Vector3((float)fx, 0, (float)fz);
                     if (!double.IsNaN(b.Level)) b.Level = mainscript.UnityPosFromGlobal(new Vector3d(g.x, b.Level, g.z)).y;

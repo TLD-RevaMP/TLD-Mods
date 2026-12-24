@@ -120,7 +120,7 @@ static class BiomesCoreTest
     {
         print = args.Contains("--print");
         if (Environment.GetEnvironmentVariable("MORAINE") is string mo) Landforms.MoraineHeight = double.Parse(mo, CultureInfo.InvariantCulture);
-        foreach (var (ev, set) in new (string, Action<double>)[] { ("VMEANDER", v => Landforms.MeanderShort = v), ("VMWAVE", v => Landforms.MeanderShortWave = v), ("VHALF", v => Landforms.ValleyHalfMin = v), ("VHALFR", v => Landforms.ValleyHalfRange = v), ("VMOUND", v => Landforms.MoundHeight = v), ("VALONG", v => Landforms.AlongHeight = v), ("FLOORCOST", v => Router.FloorCost = v), ("FLOORB0", v => Router.FloorBand0 = v), ("FLOORB1", v => Router.FloorBand1 = v), ("PCLIMB", v => Router.ClimbCost = v), ("PULLREACH", v => Router.PeaksPullReach = (int)v), ("PLANROUGH", v => Router.PlanRough = v), ("RCLIMB", v => Router.RoughClimbCost = v), ("RSMOOTH", v => Router.RoughSmooth = v), ("RMAXG", v => Router.RoughMaxGrade = v), ("RSLOPE", v => World.RoughRoadSlope = v), ("PLANMOUNT", v => Router.PlanMountains = v), ("PLANOTHER", v => Router.PlanOther = v > 0), ("PLANCANYON", v => Router.PlanCanyon = v > 0), ("FOLLOWDOTS", v => World.FollowDotLine = v > 0), ("CANYONROAD", v => Landforms.CanyonRoad = (Landforms.CanyonRoads)(int)v), ("RIMNARROW", v => Landforms.RimNarrow = v), ("DYNAMIC", v => Landforms.Dynamic = (Landforms.DynamicRoads)(int)v), ("DYNBIAS", v => Landforms.DynamicBias = v), ("TERRACE", v => Water.TerraceStep = v), ("BANKLEAD", v => Water.BankLead = v), ("SLOPEFULL", v => Water.SlopeFull = v), ("SLOPEDRY", v => Water.SlopeDry = v), ("FADELO", v => Water.FadeLo = v), ("PRESLO", v => Water.PresentLo = v), ("PRESHI", v => Water.PresentHi = v), ("NOHILLRIV", v => Water.NoHillRivers = v > 0), ("RIVSWAMP", v => Water.RiversInSwamps = v > 0), ("TILTFADE", v => Water.TiltFade = v > 0), ("FAINTROAD", v => Water.FaintRoad = v), ("RIVNET", v => Water.Kind = v > 0 ? Water.RiverKinds.Network : Water.RiverKinds.Classic), ("RIVERS", v => Water.Use((Water.RiverStyles)(int)v)), ("NETSPACING", v => RiverNet.Spacing = v), ("NETCUT", v => RiverNet.MaxCut = v), ("NETROADCUT", v => RiverNet.RoadCut = v), ("RIVDRY", v => Water.RiversInDryLand = v > 0), ("GRADEFULL", v => Water.GradeFull = v), ("GRADEDRY", v => Water.GradeDry = v), ("NOISEWAVE", v => Landforms.NoiseWave = v), ("WANDER", v => Landforms.Wander = v), ("WANDERWAVE", v => Landforms.WanderWave = v), ("RIMCLEAR", v => Landforms.RimClear = v), ("RIMREACH", v => Landforms.RimReach = v), ("RIMA0", v => Landforms.RimAcross0 = v), ("RIMA1", v => Landforms.RimAcross1 = v), ("CANYONG", v => Router.CanyonMaxGrade = v), ("MCLIMB", v => Router.MountClimbCost = v), ("MSMOOTH", v => Router.MountSmooth = v), ("RMOST", v => Router.RoughMost = v), ("MESACLEAR", v => Landforms.MesaClear = v), ("MESARAMP", v => Landforms.MesaClearRamp = v), ("BADROUGH", v => Landforms.BadlandsRoadRough = v) })
+        foreach (var (ev, set) in new (string, Action<double>)[] { ("VMEANDER", v => Landforms.MeanderShort = v), ("VMWAVE", v => Landforms.MeanderShortWave = v), ("VHALF", v => Landforms.ValleyHalfMin = v), ("VHALFR", v => Landforms.ValleyHalfRange = v), ("VMOUND", v => Landforms.MoundHeight = v), ("VALONG", v => Landforms.AlongHeight = v), ("FLOORCOST", v => Router.FloorCost = v), ("FLOORB0", v => Router.FloorBand0 = v), ("FLOORB1", v => Router.FloorBand1 = v), ("PCLIMB", v => Router.ClimbCost = v), ("PULLREACH", v => Router.PeaksPullReach = (int)v), ("PLANROUGH", v => Router.PlanRough = v), ("RCLIMB", v => Router.RoughClimbCost = v), ("RSMOOTH", v => Router.RoughSmooth = v), ("RMAXG", v => Router.RoughMaxGrade = v), ("RSLOPE", v => World.RoughRoadSlope = v), ("PLANMOUNT", v => Router.PlanMountains = v), ("PLANOTHER", v => Router.PlanOther = v > 0), ("PLANCANYON", v => Router.PlanCanyon = v > 0), ("FOLLOWDOTS", v => World.FollowDotLine = v > 0), ("CANYONROAD", v => Landforms.CanyonRoad = (Landforms.CanyonRoads)(int)v), ("RIMNARROW", v => Landforms.RimNarrow = v), ("DYNAMIC", v => Landforms.Dynamic = (Landforms.DynamicRoads)(int)v), ("DYNBIAS", v => Landforms.DynamicBias = v), ("TERRACE", v => Water.TerraceStep = v), ("BANKLEAD", v => Water.BankLead = v), ("SLOPEFULL", v => Water.SlopeFull = v), ("SLOPEDRY", v => Water.SlopeDry = v), ("FADELO", v => Water.FadeLo = v), ("PRESLO", v => Water.PresentLo = v), ("PRESHI", v => Water.PresentHi = v), ("NOHILLRIV", v => Water.NoHillRivers = v > 0), ("RIVSWAMP", v => Water.RiversInSwamps = v > 0), ("TILTFADE", v => Water.TiltFade = v > 0), ("FAINTROAD", v => Water.FaintRoad = v), ("RIVNET", v => Water.Kind = v > 0 ? Water.RiverKinds.Network : Water.RiverKinds.Classic), ("LONGDROP", v => Water.LongDrop = v), ("LONGFULL", v => Water.LongFull = v), ("LONGDRY", v => Water.LongDry = v), ("RIVERS", v => Water.Use((Water.RiverStyles)(int)v)), ("NETSPACING", v => RiverNet.Spacing = v), ("NETCUT", v => RiverNet.MaxCut = v), ("NETROADCUT", v => RiverNet.RoadCut = v), ("RIVDRY", v => Water.RiversInDryLand = v > 0), ("GRADEFULL", v => Water.GradeFull = v), ("GRADEDRY", v => Water.GradeDry = v), ("NOISEWAVE", v => Landforms.NoiseWave = v), ("WANDER", v => Landforms.Wander = v), ("WANDERWAVE", v => Landforms.WanderWave = v), ("RIMCLEAR", v => Landforms.RimClear = v), ("RIMREACH", v => Landforms.RimReach = v), ("RIMA0", v => Landforms.RimAcross0 = v), ("RIMA1", v => Landforms.RimAcross1 = v), ("CANYONG", v => Router.CanyonMaxGrade = v), ("MCLIMB", v => Router.MountClimbCost = v), ("MSMOOTH", v => Router.MountSmooth = v), ("RMOST", v => Router.RoughMost = v), ("MESACLEAR", v => Landforms.MesaClear = v), ("MESARAMP", v => Landforms.MesaClearRamp = v), ("BADROUGH", v => Landforms.BadlandsRoadRough = v) })
             if (Environment.GetEnvironmentVariable(ev) is string evs) set(double.Parse(evs, CultureInfo.InvariantCulture));
         if (Environment.GetEnvironmentVariable("SLOPEDRY") is string sd) Water.SlopeDry = double.Parse(sd, CultureInfo.InvariantCulture);
         if (Environment.GetEnvironmentVariable("SLOPEFULL") is string sf) Water.SlopeFull = double.Parse(sf, CultureInfo.InvariantCulture);
@@ -701,16 +701,34 @@ static class BiomesCoreTest
             Console.WriteLine(fails == 0 ? "all passed" : fails + " failed");
             return fails == 0 ? 0 : 1;
         }
-        Determinism();
-        Speed();
-        foreach (int seed in Seeds) RoadAndRegions(seed);
-        EveryBiome();
-        foreach (int seed in Seeds) Smooth(seed);
-        foreach (int seed in Seeds) CrossroadsGrades(seed);
-        RouteChecks(12345, GameDots12345);   // the game's own dots, unevenly apart
-        foreach (int seed in Seeds) RoadKindChecks(seed);
+        // --part k: one of the five parts (none needs another; run at once they take a quarter of the time). Without it: all
+        int pa = Array.IndexOf(args, "--part"), part = pa >= 0 ? int.Parse(args[pa + 1]) : 0;
+        if (part == 0 || part == 1) { Determinism(); Speed(); }
+        if (part == 0 || part == 2) { foreach (int seed in Seeds) RoadAndRegions(seed); EveryBiome(); foreach (int seed in Seeds) Smooth(seed); }
+        if (part == 0 || part == 3) { foreach (int seed in Seeds) CrossroadsGrades(seed); foreach (int seed in Seeds) RoadKindChecks(seed); }
+        if (part == 0 || part == 4) RouteChecks(12345, GameDots12345);   // the game's own dots, unevenly apart
+        if (part == 0 || part == 5) foreach (var st in new[] { Water.RiverStyles.Repaired, Water.RiverStyles.Long }) { Water.Use(st); Console.WriteLine(st + " rivers"); System.Threading.Tasks.Parallel.ForEach(Seeds, QuickWater); }
         Console.WriteLine(fails == 0 ? "all passed" : fails + " failed");
         return fails == 0 ? 0 : 1;
+    }
+
+    /// Water.AnyNear, the far water's quick test: no point with a river, lake, pool or canyon river in a block it calls dry.
+    static void QuickWater(int seed)
+    {
+        var w = GameLike(seed); var r = new Random(seed); int dry = 0, blocks = 0, missed = 0, wet = 0; string where = "";
+        Water.NoCreeks = true;
+        for (int t = 0; t < 1500; t++)
+        {
+            double x = (r.NextDouble() - 0.5) * 60000, z = (r.NextDouble() - 0.5) * 900000; blocks++;
+            bool any = w.Waters.AnyNear(x, z, 64 * 1.42); if (!any) dry++;
+            bool found = false;
+            for (int j = -4; j <= 4 && !found; j += 2) for (int i = -4; i <= 4 && !found; i += 2) found = !double.IsNaN(w.WaterLevel(x + i * 16, z + j * 16));
+            // (and each point of its own, reach 0, as the far water asks)
+            for (int j = -4; j <= 4; j += 4) for (int i = -4; i <= 4; i += 4) if (!double.IsNaN(w.WaterLevel(x + i * 16, z + j * 16)) && !w.Waters.AnyNear(x + i * 16, z + j * 16, 0)) { missed++; where = $" (point {x + i * 16:F0}, {z + j * 16:F0})"; }
+            if (found) { wet++; if (!any) { missed++; where = $" ({x:F0}, {z:F0})"; } }
+        }
+        Water.NoCreeks = false;
+        Check($"seed {seed}: the quick water test: {dry} of {blocks} blocks dry, {wet} with water, {missed} of them missed{where}", missed == 0 && wet > 10);
     }
 
     /// A world set up as the game sets it (RoadLine): the road's surface and its blend read from cached 10 m tables, its
@@ -839,6 +857,7 @@ static class BiomesCoreTest
             double road = w.RoadHeight(0, z);
             foreach (double x in new[] { -20.0, 20.0 })
             {
+                if (!double.IsNaN(w.WaterLevel(x, z))) continue;   // (a river's bed under a bridge, no wall: Long rivers cross the badlands)
                 double d = Math.Abs(w.Height(x, z) - road);
                 if (!worst.TryGetValue(own, out var cur) || d > cur.d) worst[own] = (d, z);
             }
@@ -1244,7 +1263,7 @@ static class BiomesCoreTest
             }
         Check($"seed {seed}: water covers its own ground", wet > 0 && uncovered == 0);
         Check($"seed {seed}: no water surface ending in the air (beside dry ground over 0.3 m lower)", leaks <= edges / 200);
-        Check($"seed {seed}: water surfaces are gentle (at most 4 % over 30 m)", worstSlope <= 0.04);
+        Check($"seed {seed}: water surfaces are gentle (at most 4 % over 30 m; the steepest {F(Math.Round(worstSlope * 100, 1))} % at {F(Math.Round(slopeX))}, {F(Math.Round(worstSlopeZ))}, {w.Regions.Weights(slopeX, worstSlopeZ).Get(0)})", worstSlope <= 0.04);
         Check($"seed {seed}: water under the road stays under it (rivers 3 m, creeks 0.5 m), but at fords ({fords} samples)", roadWet == 0 || roadWorst <= 0);
         Check($"seed {seed}: a ford's water is at most {Water.FordDepth} m deep over its dip (0.15 m for the road's slope; worst {F(fordWorst)} m over, at {F(fordWorstZ / 1000)} km)", fordWorst <= 0.15);
         Check($"seed {seed}: a ford's dip is never steeper than 12 % ({F(dipGrade * 100)} %)", dipGrade <= 0.12);

@@ -18,6 +18,8 @@ namespace Biomes
         public static int Seed;
         public static string Source = "none";
         public static bool Crossroads;
+        /// This crossroads world has room made for its junctions (Core.Junctions): every one made since Biomes 0.1.1.
+        public static bool JunctionRoom;
         public const string FileName = "Biomes-worlds.txt";
 
         static string ListPath()
@@ -27,11 +29,11 @@ namespace Biomes
         }
 
         /// The seeds on the list, whether each world has side roads and its road style (a line "seed [crossroads]
-        /// [roads=Style] [canyon=Kind] [rivers=Style]"; no style: Flat, the worlds made before the styles; no canyon: Floor,
+        /// [roads=Style] [canyon=Kind] [rivers=Style] [junctions]"; no junctions: a crossroads world made with 0.1.0; no style: Flat, the worlds made before the styles; no canyon: Floor,
         /// the worlds made before the canyon roads; no rivers: Classic, the worlds made before the river styles).
-        public static Dictionary<int, (bool cross, RoadStyle.Styles roads, Core.Landforms.CanyonRoads canyon, Core.Water.RiverStyles rivers)> Read()
+        public static Dictionary<int, (bool cross, RoadStyle.Styles roads, Core.Landforms.CanyonRoads canyon, Core.Water.RiverStyles rivers, bool junctions)> Read()
         {
-            var set = new Dictionary<int, (bool, RoadStyle.Styles, Core.Landforms.CanyonRoads, Core.Water.RiverStyles)>();
+            var set = new Dictionary<int, (bool, RoadStyle.Styles, Core.Landforms.CanyonRoads, Core.Water.RiverStyles, bool)>();
             var p = ListPath();
             if (p == null || !File.Exists(p)) return set;
             foreach (var raw in File.ReadAllLines(p))
@@ -40,25 +42,26 @@ namespace Biomes
                 if (line.Length == 0 || line[0] == '#') continue;
                 var f = line.Split(' ');
                 if (!int.TryParse(f[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int seed)) continue;
-                bool cross = false; var roads = RoadStyle.Styles.Flat; var canyon = Core.Landforms.CanyonRoads.Floor; var rivers = Core.Water.RiverStyles.Classic;
+                bool cross = false, junctions = false; var roads = RoadStyle.Styles.Flat; var canyon = Core.Landforms.CanyonRoads.Floor; var rivers = Core.Water.RiverStyles.Classic;
                 for (int i = 1; i < f.Length; i++)
                 {
                     if (f[i] == "crossroads") cross = true;
+                    else if (f[i] == "junctions") junctions = true;
                     else if (f[i].StartsWith("roads=") && RoadStyle.TryParse(f[i].Substring(6), out var st)) roads = st;
                     else if (f[i].StartsWith("canyon=") && Enum.TryParse(f[i].Substring(7), true, out Core.Landforms.CanyonRoads ck)) canyon = ck;
                     else if (f[i].StartsWith("rivers=") && Enum.TryParse(f[i].Substring(7), true, out Core.Water.RiverStyles rv)) rivers = rv;
                 }
-                set[seed] = (cross, roads, canyon, rivers);
+                set[seed] = (cross, roads, canyon, rivers, junctions);
             }
             return set;
         }
 
-        static void Write(Dictionary<int, (bool cross, RoadStyle.Styles roads, Core.Landforms.CanyonRoads canyon, Core.Water.RiverStyles rivers)> set)
+        static void Write(Dictionary<int, (bool cross, RoadStyle.Styles roads, Core.Landforms.CanyonRoads canyon, Core.Water.RiverStyles rivers, bool junctions)> set)
         {
             var p = ListPath();
             if (p == null) return;
             var lines = new List<string> { "# Biomes: the seeds of the worlds started with the Biomes landscape. Delete a line to give a world its old terrain back." };
-            foreach (var kv in set) lines.Add(kv.Key.ToString(CultureInfo.InvariantCulture) + (kv.Value.cross ? " crossroads" : "") + " roads=" + kv.Value.roads + " canyon=" + kv.Value.canyon + " rivers=" + kv.Value.rivers);
+            foreach (var kv in set) lines.Add(kv.Key.ToString(CultureInfo.InvariantCulture) + (kv.Value.cross ? " crossroads" : "") + " roads=" + kv.Value.roads + " canyon=" + kv.Value.canyon + " rivers=" + kv.Value.rivers + (kv.Value.junctions ? " junctions" : ""));
             File.WriteAllLines(p, lines);
         }
 
@@ -75,7 +78,7 @@ namespace Biomes
         {
             bool menu = DataFromMenuScript.s != null && DataFromMenuScript.s.mainmenu;
             Seed = seed;
-            bool cross = false;
+            bool cross = false, junctions = true;
             var roads = RoadStyle.ForNewGames;
             var canyon = RoadStyle.CanyonForNewGames;
             var rivers = RoadStyle.RiversForNewGames;
@@ -84,8 +87,10 @@ namespace Biomes
             {
                 // a joiner's world is the host's, whatever this machine picked or saved; and it is not written down
                 // here (the world is the host's, not one of this player's own)
-                Active = TerrainApi.HostSource == Landscape.Source.Id || TerrainApi.HostSource == Landscape.CrossSource.Id;
-                cross = TerrainApi.HostSource == Landscape.CrossSource.Id;
+                junctions = TerrainApi.HostSource != Landscape.OldCrossSource.Id;
+                cross = TerrainApi.HostSource == Landscape.CrossSource.Id || !junctions;
+                Active = TerrainApi.HostSource == Landscape.Source.Id || cross;
+                RoadStyle.TakeHost(ref roads, ref canyon, ref rivers);   // and made with the host's choices, not with this player's
                 Source = "host";
             }
             else if (newGame)
@@ -94,14 +99,14 @@ namespace Biomes
                 Active = Landscape.Source.ChosenForNewGame || cross || Plugin.ForceForNewGames;
                 Source = "new game";
                 var list = Read();
-                if (Active) list[seed] = (cross, roads, canyon, rivers); else list.Remove(seed);
+                if (Active) list[seed] = (cross, roads, canyon, rivers, cross); else list.Remove(seed);
                 Write(list);
             }
             else
             {
                 var list = Read();
                 Active = list.TryGetValue(seed, out var entry);
-                cross = entry.cross; roads = entry.roads; canyon = entry.canyon; rivers = entry.rivers;
+                cross = entry.cross; roads = entry.roads; canyon = entry.canyon; rivers = entry.rivers; junctions = entry.junctions;
                 Source = "save";
             }
             FarForest.Reset();
@@ -109,7 +114,7 @@ namespace Biomes
             if (Active)
             {
                 RoadStyle.Apply(roads, canyon, rivers);
-                Crossroads = cross;
+                Crossroads = cross; JunctionRoom = cross && junctions;
                 RoadLine.Start(ms, cross);
                 Landscape.Start(seed, ms, cross);
                 TerrainApi.Use(Landscape.Chosen);

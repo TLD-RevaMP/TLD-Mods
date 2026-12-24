@@ -42,24 +42,26 @@ namespace Biomes
         // Low / Medium / High / Ultra: tree draw distance, full tree distance, shadows, forest density, water distance
         // (1200 m: about as far as the land is drawn in detail; further, water would show over far hills)
         static readonly (int draw, int full, bool shadows, Densities density, int water)[] PresetValues =
-            { (220, 100, false, Densities.Sparse, 600), (350, 150, true, Densities.Normal, 1200), (500, 180, true, Densities.Dense, 1200), (750, 220, true, Densities.VeryDense, 1200) };
+            { (400, 100, false, Densities.Sparse, 600), (800, 150, true, Densities.Normal, 1200), (1000, 180, true, Densities.Dense, 1200), (1200, 220, true, Densities.VeryDense, 1200) };
 
         public static void Bind(ConfigFile cfg, ModInfo mod)
         {
             _preset = cfg.Bind("Graphics", "Preset", Presets.Medium,
                 "Sets the tree settings for your PC: Low for weak processors, Ultra for strong ones. Changing one of them makes this Custom.");
-            _draw = cfg.Bind("Trees", "DrawDistance", 350, new ConfigDescription(
+            _draw = cfg.Bind("Trees", "DrawDistance", 800, new ConfigDescription(
                 "How far away trees are drawn, in metres. Far trees are cheap pictures, so this costs little.", new AcceptableValueRange<int>(150, 1500)));
             _full = cfg.Bind("Trees", "FullModelDistance", 150, new ConfigDescription(
-                "Up to how far trees are full 3D models, in metres; beyond, pictures. The biggest effect on frame rate: lower it if forests are slow.",
+                "Up to how far trees are full 3D models, in metres; beyond, pictures. With GPU trees the models end at about a third of it, and the pictures show each tree from the side you are on.",
                 new AcceptableValueRange<int>(50, 400)));
             _cards = cfg.Bind("Trees", "FarPictures", true,
                 "Far trees as pictures (much faster). Off: every tree a full model, as far as they are drawn (slow in forests).");
             _fade = cfg.Bind("Trees", "Fade", 0.6f, new ConfigDescription(
                 "Seconds over which trees fade between picture and full model. 0: they switch at once.", new AcceptableValueRange<float>(0f, 1.5f)));
             _shadows = cfg.Bind("Trees", "Shadows", true, "Trees cast shadows. Off helps weaker graphics cards.");
-            _gpu = cfg.Bind("Trees", "GpuTrees", false,
-                "Experimental: near trees drawn by the graphics card in batches instead of one game object each. Much less work for the processor, and a forest appears at once. Same trees, same look.");
+            // (on by default since the version after 0.1.0. There it was off and called experimental, under [Trees]: its own
+            // section now, so a config file written by 0.1.0 with the old default doesn't keep it off)
+            _gpu = cfg.Bind("Graphics", "GpuTrees", true,
+                "Near trees drawn by the graphics card in batches instead of one game object each. Much less work for the processor, and a forest appears at once. Same trees, same look. Turn it off only if trees look wrong on your PC.");
             _gpu.SettingChanged += (s, e) => ApplyGraphics();
             _treeShadowM = cfg.Bind("Trees", "ShadowDistance", 0, new ConfigDescription(
                 "GPU trees: trees farther than this (m) cast no shadow; shadows are the biggest cost of a forest for the graphics card. 0: as far as the game draws shadows.",
@@ -86,9 +88,9 @@ namespace Biomes
             _water = cfg.Bind("Water", "DrawDistance", 1200, new ConfigDescription(
                 "How far away rivers and lakes are drawn, in metres. Lower it on weak PCs: far water is built in the background and drawn every frame.",
                 new AcceptableValueRange<int>(300, 1200)));
-            _farWater = cfg.Bind("Water", "FarDistance", 3000, new ConfigDescription(
+            _farWater = cfg.Bind("Water", "FarRiverDistance", 11500, new ConfigDescription(
                 "How far away rivers and lakes are still shown beyond the draw distance (coarser, seen from a height), in metres. 0: off.",
-                new AcceptableValueRange<int>(0, 6000)));
+                new AcceptableValueRange<int>(0, 14000)));
             _farWater.SettingChanged += (s, e) => ApplyWater();
             _waves = cfg.Bind("Water", "Waves", true, "Small waves moving on rivers and lakes. Off: still water.");
             _waves.SettingChanged += (s, e) => ApplyWater();
@@ -124,7 +126,7 @@ namespace Biomes
             Plugin.ForestDrawDistance = _draw.Value;
             FarForest.NearM = Math.Min(_full.Value, _draw.Value - 30);
             FarForest.FadeS = _fade.Value;
-            if (_gpu != null) FarForest.Gpu = _gpu.Value;
+            if (_gpu != null) { Shaders.Load(); FarForest.Gpu = _gpu.Value && Shaders.TreeBatch != null; }   // (batches without that shader stand without the sun)
             if (_boards != null) FarForest.SetBillboards(_boards.Value);
             if (_treeShadowM != null) FarForest.TreeShadowM = _treeShadowM.Value;
             if (_pictureShadows != null) FarForest.ShadowProxyM = _pictureShadows.Value ? FarForest.PictureShadowsM : 0f;

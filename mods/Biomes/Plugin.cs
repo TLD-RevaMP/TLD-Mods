@@ -16,7 +16,7 @@ namespace Biomes
     [BepInDependency("tldrevamp.core")]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "tldrevamp.biomes", Version = "0.1.0";
+        public const string Guid = "tldrevamp.biomes", Version = "0.2.0";
 
         internal static ManualLogSource Log;
 
@@ -50,6 +50,9 @@ namespace Biomes
                 linkReady.SetValue(Landscape.Source, (Func<double, double, double, double, bool>)RoadRoute.LinkReady);
                 linkReady.SetValue(Landscape.CrossSource, (Func<double, double, double, double, bool>)RoadRoute.LinkReady);
             }
+            RoadStyle.BindOptions(Landscape.Source, Landscape.CrossSource, Landscape.OldCrossSource);
+            var course = typeof(TerrainSource).GetField("LinkCourse");   // API 11, by reflection as well
+            if (course != null) foreach (var s in new[] { Landscape.Source, Landscape.CrossSource }) course.SetValue(s, (Func<double, double, double, double, double[]>)RoadRoute.LinkCourse);
             Log.LogInfo("TLD Revamp link readiness (API 10): " + (linkReady != null ? "used" : "not available"));
             TerrainApi.Register(Landscape.Source);
             TerrainApi.Register(Landscape.CrossSource);

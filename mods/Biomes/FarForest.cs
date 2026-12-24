@@ -41,6 +41,7 @@ namespace Biomes
             public bool Near, Needed;
             public CellDraw Gpu; public bool InGpu;   // GPU trees: its trees as matrices, and whether it is drawn
             public Mesh Shadow; public Vector3d ShadowAnchor;   // GPU trees: its trees' crossed pictures as one mesh, for their shadows further off (ShadowProxyM)
+            public Square Square; public bool InSquare;   // drawn with its neighbours as one mesh (FarForest.Blocks): the square it is in, and whether that is what draws it
             public bool Shown;        // its card mesh switched on (tracked here: asking Unity each frame for every patch cost more than the work)
         }
 
@@ -157,7 +158,7 @@ namespace Biomes
             _origin = now;
             if (first) return;
             Shifts++;
-            GpuShift();
+            GpuShift(); BlocksReposition();
             // every tree of Biomes' tree kinds standing (also when the game places them: far pictures off), and the cards
             foreach (var kv in _cells)
                 foreach (var cells in kv.Value.Values)
@@ -200,7 +201,9 @@ namespace Biomes
             if (_budgetFrame == frame) return;
             _budgetFrame = frame;
             _now = Time.time;   // read once a frame: every far patch fades by it (a native call per patch was a measurable share)
+            if (Billboards) SetShade();
             FollowOrigin();   // (an origin set some other way than the game's shift)
+            BlocksTick();
             _behind = _behindNow; _behindNow = 0;
             _budget = BudgetMs + Mathf.Clamp((_behind - 10) / 20f, 0f, BudgetExtraMs);
             Trim();
@@ -298,7 +301,7 @@ namespace Biomes
             if (!_cells.TryGetValue(c, out var chunks)) _cells[c] = chunks = new Dictionary<Vector3d, List<Cell>>();
             var me = script.mapSetting.GetFirstGenAround();
             int done = 0;
-            double reach = NearM + CellM * 0.71, leave = reach + 15;   // a patch turns back into cards a little further out than it turned into trees
+            double reach = NearNow + CellM * 0.71, leave = reach + 15;   // a patch turns back into cards a little further out than it turned into trees
             if (!_from.TryGetValue(c, out var from)) _from[c] = from = new Dictionary<Vector3d, objGenScript.chunkClass>();
             // A chunk's records replaced in place: RevaMP's SceneryTileSync makes a chunk again when a road (or a building)
             // arrives after it was made, removing what may no longer stand there and adding what may. Cells split before
@@ -372,12 +375,12 @@ namespace Biomes
             if (!_scans.TryGetValue(c, out var scan)) _scans[c] = scan = new Scan();
             int generated = 0; foreach (var kv in c.generatedChunks) if (kv.Value.generated) generated++;
             double mvx = me.x - scan.At.x, mvz = me.z - scan.At.z;
-            bool full = scan.Gpu != Gpu || scan.Near != NearM || scan.Generated != generated || scan.Chunks != chunks.Count || gone != null ||
+            bool full = scan.Gpu != Gpu || scan.Near != NearNow || scan.Generated != generated || scan.Chunks != chunks.Count || gone != null ||
                         mvx * mvx + mvz * mvz > 16 || _now - scan.T > 0.25f || _now < scan.T;
             _work.Clear();
             if (full)
             {
-                scan.At = me; scan.T = _now; scan.Gpu = Gpu; scan.Near = NearM; scan.Generated = generated;
+                scan.At = me; scan.T = _now; scan.Gpu = Gpu; scan.Near = NearNow; scan.Generated = generated;
                 scan.Fading.Clear();
                 foreach (var kv in c.generatedChunks)
                 {
@@ -417,6 +420,7 @@ namespace Biomes
                     if (!cell.InGpu) { GpuAdd(c, cell); done += 1 + cell.Objs.Count / 50; }
                     foreach (var o in cell.Objs) { if (o.obj == null) continue; if (Spent(done)) break; Release(o); cell.Placed--; done++; }
                     if (cell.Placed < 0) cell.Placed = 0;
+                    if (PerTree && cell.Mesh is null && cell.Objs.Count > 0 && _buildsThisFrame < 12) { MakeCards(c, cell); done++; }
                 }
                 else if (cell.Near)
                 {
@@ -441,8 +445,7 @@ namespace Biomes
                 else if (cell.Mesh is null)
                 {
                     if (_buildsThisFrame >= 12) continue;
-                    cell.Mesh = Build(c, cell); _buildsThisFrame++; done++;
-                    if (!(cell.Mesh is null)) { cell.R = cell.Mesh.GetComponent<MeshRenderer>(); cell.Cut = Hidden; cell.LastT = -1; cell.Shown = cell.Mesh.activeSelf; Apply(cell); }
+                    MakeCards(c, cell); done++;
                 }
                 else
                 {
@@ -480,14 +483,17 @@ namespace Biomes
             return shown + " shown, " + near + " near-camera only, near camera's far " + _nearFar;
         }
 
+        static void LookAtCamera()
+        {
+            if (Time.frameCount == _nearFarFrame) return;
+            _nearFarFrame = Time.frameCount;
+            var cam = mainscript.s != null && mainscript.s.player != null ? mainscript.s.player.Cam : null;
+            _nearFar = cam != null ? cam.farClipPlane : 0f;
+        }
+
         static void CardLayer(Cell cell, double d2)
         {
-            if (Time.frameCount != _nearFarFrame)
-            {
-                _nearFarFrame = Time.frameCount;
-                var cam = mainscript.s != null && mainscript.s.player != null ? mainscript.s.player.Cam : null;
-                _nearFar = cam != null ? cam.farClipPlane : 0f;
-            }
+            LookAtCamera();
             // (the patch's far corner, the trees' reach beyond their feet, and a margin for the camera standing off the player)
             int layer = CardsOnce && Math.Sqrt(d2) + CellM * 0.71 + 35 < _nearFar ? CardsNearLayer : 0;
             if (cell.Mesh.layer != layer) cell.Mesh.layer = layer;
@@ -497,6 +503,7 @@ namespace Biomes
         static void Look(objGenScript.categoryClass c, Cell cell, double d2, Scan scan)
         {
             if (!Gpu && cell.InGpu) GpuRemove(cell);   // GPU trees switched off: objects again
+            if (cell.Square != null && (cell.Near && !PerTree || !cell.Needed)) Leave(cell);
             if (cell.Near)
             {
                 if (Gpu)
@@ -504,6 +511,14 @@ namespace Biomes
                     // GPU trees: the patch's matrices (all at once), then its cards fade out over them; objects
                     // left from before the switch go
                     if (!cell.InGpu || cell.Placed > 0) { _work.Add((cell, d2)); _behindNow++; }
+                    // tree by tree (FarForest.Views): the pictures stay, each hides where its tree stands
+                    else if (PerTree)
+                    {
+                        if (cell.Mesh is null) { if (cell.Objs.Count > 0 && !_atlasFailed) _work.Add((cell, d2)); return; }
+                        if (!cell.Shown) { cell.Mesh.SetActive(true); cell.Shown = true; }
+                        if (!cell.InSquare) CardLayer(cell, d2);
+                        if (!FadeTo(cell, Shown)) scan.Fading.Add((cell, d2)); else Join(cell, d2);
+                    }
                     else if (cell.Shown) { if (!FadeTo(cell, Hidden)) scan.Fading.Add((cell, d2)); }
                 }
                 else if (cell.Placed < cell.Objs.Count) { _work.Add((cell, d2)); _behindNow++; }
@@ -514,10 +529,10 @@ namespace Biomes
             else
             {
                 if (!cell.Shown) { cell.Mesh.SetActive(true); cell.Shown = true; }
-                CardLayer(cell, d2);
+                if (!cell.InSquare) CardLayer(cell, d2);
                 // far: the cards fade in (also a patch first appearing at the edge of the forest), and only then
                 // do the tree objects go; without cards (no pictures) the trees stay objects
-                if (FadeTo(cell, Shown)) { GpuRemove(cell); if (cell.Placed > 0) _work.Add((cell, d2)); }
+                if (FadeTo(cell, Shown)) { GpuRemove(cell); if (cell.Placed > 0) _work.Add((cell, d2)); else Join(cell, d2); }
                 else scan.Fading.Add((cell, d2));
             }
         }
@@ -598,6 +613,7 @@ namespace Biomes
 
         static void DropMesh(Cell cell)
         {
+            Leave(cell);
             DropShadow(cell);
             if (!(cell.Mesh is null)) UnityEngine.Object.Destroy(cell.Mesh);
             cell.Mesh = null; cell.R = null; cell.Cut = Hidden; cell.LastT = -1; cell.Shown = false;
@@ -623,6 +639,7 @@ namespace Biomes
         {
             HideCards = hide != 0; int n = 0;
             foreach (var d in _cells.Values) foreach (var l in d.Values) foreach (var cell in l) if (cell.R != null) { cell.R.enabled = !HideCards; n++; }
+            foreach (var b in _squares.Values) if (b.R != null) b.R.enabled = !HideCards;
             return "cards " + (HideCards ? "hidden" : "shown") + ": " + n;
         }
 
@@ -655,6 +672,14 @@ namespace Biomes
         static readonly List<Vector3> _v = new List<Vector3>(), _n = new List<Vector3>();
         static readonly List<Vector2> _uv = new List<Vector2>(), _uv2 = new List<Vector2>();
         static Material _boardMat;
+        /// The far pictures' light (Biomes/CardBillboard: _BiomesShade), measured against the real trees at the same spots.
+        public static bool Shade = true;
+        public static float ShadeBright = 1.32f, ShadeCrown = 1.2f, ShadeNormals = 1f;
+        static readonly int ShadeId = Shader.PropertyToID("_BiomesShade");
+        static Texture2D _normals;
+
+        static void SetShade() =>
+            Shader.SetGlobalVector(ShadeId, new Vector4(ShadeBright, ShadeCrown, ShadeNormals, Shade && _normals != null ? 1 : 0));
         /// Far trees as one camera-facing picture each (Biomes/CardBillboard) instead of two crossed cards (Settings:
         /// Trees.FarBillboards). Switching rebuilds every far patch's cards.
         public static bool Billboards;
@@ -672,7 +697,8 @@ namespace Biomes
             Builds++; Perf.Built++;
             if (_atlasMat == null && !MakeAtlas()) { _atlasFailed = true; return null; }
             var v = _v; var uv = _uv; var n = _n; var t = _t;
-            v.Clear(); uv.Clear(); n.Clear(); t.Clear(); _uv2.Clear();
+            v.Clear(); uv.Clear(); n.Clear(); t.Clear(); _uv2.Clear(); _uv3.Clear();
+            bool views = Billboards && _viewMat != null;
             bool board = Billboards && Shaders.Billboard != null;   // one picture a tree, turned to the camera (Biomes/CardBillboard)
             var key = cell.Centre;
             double baseY = cell.Objs.Count > 0 ? cell.Objs[0].gpos.y : key.y;
@@ -683,12 +709,22 @@ namespace Biomes
                 if (prefab == null || !_rects.TryGetValue(prefab, out var rect) || !Impostors.Info.TryGetValue(prefab, out var info)) continue;
                 var basePos = new Vector3((float)(o.gpos.x - key.x), (float)(o.gpos.y - baseY), (float)(o.gpos.z - key.z));
                 float sc = o.scale * prefab.transform.localScale.x;
-                if (board)
+                if (views)
+                {
+                    var sh = Impostors.Sheets[prefab]; float w = sh.R * sc, y0 = sh.Y0 * sc, y1 = sh.Y1 * sc; int s0 = v.Count;
+                    var slice = new Vector2(_slices[prefab], o.rot.y * Mathf.Deg2Rad);
+                    for (int k = 0; k < 4; k++) { v.Add(basePos); n.Add(Vector3.up); _uv3.Add(slice); }
+                    _uv2.Add(new Vector2(-w, y0)); _uv2.Add(new Vector2(w, y0)); _uv2.Add(new Vector2(w, y1)); _uv2.Add(new Vector2(-w, y1));
+                    uv.Add(new Vector2(0, 0)); uv.Add(new Vector2(1, 0)); uv.Add(new Vector2(1, 1)); uv.Add(new Vector2(0, 1));
+                    t.Add(s0); t.Add(s0 + 2); t.Add(s0 + 1); t.Add(s0); t.Add(s0 + 3); t.Add(s0 + 2);
+                    reachXZ = Mathf.Max(reachXZ, w); top = Mathf.Max(top, y1 + basePos.y);
+                }
+                else if (board)
                 {
                     var b = info.bounds;
                     float w = Mathf.Max(b.size.x, b.size.z) * 0.5f * sc, y0 = b.min.y * sc, y1 = b.max.y * sc;
                     int s0 = v.Count;
-                    for (int k = 0; k < 4; k++) { v.Add(basePos); n.Add(Vector3.up); }
+                    for (int k = 0; k < 4; k++) { v.Add(basePos); n.Add(new Vector3(0, k < 2 ? 0 : 1, 0)); }   // (the shader reads the height in the tree from it)
                     _uv2.Add(new Vector2(-w, y0)); _uv2.Add(new Vector2(w, y0)); _uv2.Add(new Vector2(w, y1)); _uv2.Add(new Vector2(-w, y1));
                     uv.Add(new Vector2(rect.xMin, rect.yMin)); uv.Add(new Vector2(rect.xMax, rect.yMin)); uv.Add(new Vector2(rect.xMax, rect.yMax)); uv.Add(new Vector2(rect.xMin, rect.yMax));
                     t.Add(s0); t.Add(s0 + 2); t.Add(s0 + 1); t.Add(s0); t.Add(s0 + 3); t.Add(s0 + 2);
@@ -705,6 +741,7 @@ namespace Biomes
             if (v.Count > 65000) mesh.indexFormat = IndexFormat.UInt32;
             mesh.SetVertices(v); mesh.SetUVs(0, uv); mesh.SetNormals(n); mesh.SetTriangles(t, 0);
             if (board) mesh.SetUVs(1, _uv2);
+            if (views) mesh.SetUVs(2, _uv3);
             mesh.RecalculateBounds();
             if (board)
             {
@@ -716,7 +753,8 @@ namespace Biomes
             }
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>();
-            r.sharedMaterial = board ? (_boardMat ??= Shaders.Board((Texture2D)_atlasMat.mainTexture)) : _atlasMat;
+            if (board && _boardMat == null) { _boardMat = Shaders.Board((Texture2D)_atlasMat.mainTexture); if (_normals != null) _boardMat.SetTexture("_BiomesNormals", _normals); }
+            r.sharedMaterial = views ? _viewMat : board ? _boardMat : _atlasMat;
             r.shadowCastingMode = ShadowCastingMode.Off;
             // (moved by Reposition when the world's origin shifts, not by the game's component: see PackTrees.Load)
             go.AddComponent<DestroyMesh>().Mesh = mesh;
@@ -777,13 +815,33 @@ namespace Biomes
             var rects = atlas.PackTextures(texs.ToArray(), 4, 4096, false);
             for (int i = 0; i < keys.Count; i++) _rects[keys[i]] = rects[i];
             _atlasMat = Impostors.CardMaterial(atlas);
+            MakeNormals(keys, texs, rects, atlas.width, atlas.height);
+            MakeViews(keys);
             Plugin.Log.LogInfo($"far forest: {texs.Count} tree pictures in a {atlas.width}x{atlas.height} texture");
             return true;
+        }
+
+        /// The second pictures in one texture, each where its first one is.
+        static void MakeNormals(List<GameObject> keys, List<Texture2D> texs, Rect[] rects, int w, int h)
+        {
+            if (_normals != null) { UnityEngine.Object.Destroy(_normals); _normals = null; }
+            if (Impostors.Normals.Count == 0) return;
+            var px = new Color32[w * h]; var plain = new Color32(128, 230, 204, 255);
+            for (int i = 0; i < px.Length; i++) px[i] = plain;
+            for (int k = 0; k < keys.Count; k++)
+            {
+                if (!Impostors.Normals.TryGetValue(keys[k], out var n)) continue;
+                int tw = texs[k].width, th = texs[k].height, x0 = Mathf.RoundToInt(rects[k].x * w), y0 = Mathf.RoundToInt(rects[k].y * h), rw = Mathf.RoundToInt(rects[k].width * w), rh = Mathf.RoundToInt(rects[k].height * h);
+                for (int y = 0; y < rh; y++) for (int x = 0; x < rw; x++) px[(y0 + y) * w + x0 + x] = n[y * th / rh * tw + x * tw / rw];
+            }
+            _normals = new Texture2D(w, h, TextureFormat.RGBA32, true, true) { name = "Biomes far tree normals", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear };
+            _normals.SetPixels32(px); _normals.Apply(true, true);
         }
 
         /// A new world: nothing of the old one's far forest stays.
         public static void Reset()
         {
+            BlocksReset();
             foreach (var d in _cells.Values) foreach (var l in d.Values) foreach (var cell in l) DropMesh(cell);
             _cells.Clear(); _from.Clear();
             TreeGen.Reset();
@@ -795,6 +853,7 @@ namespace Biomes
             // the next world may have other trees: their pictures packed again
             if (_atlasMat != null) { UnityEngine.Object.Destroy(_atlasMat.mainTexture); UnityEngine.Object.Destroy(_atlasMat); _atlasMat = null; }
             if (_boardMat != null) { UnityEngine.Object.Destroy(_boardMat); _boardMat = null; }
+            DropViews();
             _rects.Clear();
             _atlasFailed = false;
         }

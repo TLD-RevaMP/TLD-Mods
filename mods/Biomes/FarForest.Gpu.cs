@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace Biomes
 {
-    /// GPU trees (Settings: Trees.GpuTrees): the near forest drawn by the graphics card in batches instead of one game
+    /// GPU trees (Settings: Graphics.GpuTrees): the near forest drawn by the graphics card in batches instead of one game
     /// object per tree.
     ///
     /// Why (bench, 2026-12-15, i5-3470 + GTX 1080 Ti, Ultra, forest at 42.3 km standing still): ~9300 near trees as
@@ -29,7 +29,7 @@ namespace Biomes
         public static float AlwaysM = 70f, ViewMarginM = 30f;
         public static int GpuCells, GpuTrees, GpuCalls, GpuColliders;   // GpuTrees: instances (tree parts) drawn
         /// Tests: skip the main pass / the shadow pass of GPU trees (what each costs).
-        public static bool SkipMain, SkipShadows;
+        public static bool SkipMain, SkipShadows, SkipProxies;
         /// Trees farther than this (m) cast no shadow (0: as far as the game draws shadows). Settings: Trees.ShadowDistance.
         public static float TreeShadowM;
         /// Tests: smoothed ms a frame of gathering the matrices (incl. colliders) and of handing the batches to Unity.
@@ -40,7 +40,7 @@ namespace Biomes
         sealed class Part
         {
             public Mesh Mesh; public int Sub; public Material Mat; public Matrix4x4 Local; public int Layer;
-            public ShadowCastingMode Cast; public bool Receive;
+            public ShadowCastingMode Cast; public bool Receive; public Part Light;   // the lighter version for the middle distance (FarForest.Light), once made
             public Matrix4x4[] Frame = new Matrix4x4[256]; public int Count;          // this frame's instances every camera may draw (close to the player)
             public Matrix4x4[] FrameFar = new Matrix4x4[256]; public int CountFar;    // those further off, in the player's view: for the player's camera only
         }
@@ -70,7 +70,7 @@ namespace Biomes
         static readonly Stack<GameObject> _colliderPool = new Stack<GameObject>();
         static GameObject _colliderHolder;
         static readonly Plane[] _planes = new Plane[6];
-        static bool _gpuDirty = true, _shadowOn;
+        static bool _gpuDirty = true, _shadowOn; static float _realWas;
         static float _shadowM;
         static Vector3 _mainAt, _mainFwd, _shadowAt;
         static Vector3d _drawOrigin;
@@ -90,8 +90,8 @@ namespace Biomes
                 {
                     if (mats[s] == null) continue;
                     if (!mats[s].enableInstancing) mats[s].enableInstancing = true;
-                    var p = new Part { Mesh = mf.sharedMesh, Sub = s, Mat = mats[s], Local = local, Layer = r.gameObject.layer, Cast = r.shadowCastingMode, Receive = r.receiveShadows };
-                    m.Parts.Add(p); _parts.Add(p);
+                    var p = new Part { Mesh = mf.sharedMesh, Sub = s, Mat = Shaders.Batch(mats[s]), Local = local, Layer = r.gameObject.layer, Cast = r.shadowCastingMode, Receive = r.receiveShadows };
+                    m.Parts.Add(p); _parts.Add(p); _lightTodo.Enqueue(p);
                 }
             }
             _models[prefab] = m;
@@ -240,10 +240,12 @@ namespace Biomes
         /// Once a frame (the plugin's LateUpdate): the visible patches' trees to Unity, a call per model part.
         public static void GpuDraw()
         {
+            SetNear();
             if (!Gpu || _drawn.Count == 0 || mainscript.s == null || mainscript.s.player == null) { GpuCells = GpuTrees = GpuCalls = 0; return; }
             try
             {
                 long tStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                HookMirrors();
                 var cam = mainscript.s.player.Cam != null ? mainscript.s.player.Cam : Camera.main;
                 if (cam == null) return;
                 var me = mainscript.GlobalFromUnityPos(mainscript.s.player.transform.position);
@@ -263,15 +265,18 @@ namespace Biomes
                 // the batches are gathered again only when they can have changed: patches came or went, the camera moved
                 // 4 m or turned 3 degrees (the view's 30 m margin covers that), for shadows 10 m (they don't depend on the
                 // view). Gathering every frame was ~3 ms a frame on the bench processor.
+                if (_lightTodo.Count > 0) MakeLight(_lightTodo.Dequeue());
+                if (LightM != _lightMWas) { _lightMWas = LightM; _gpuDirty = true; }
+                if (Mirrors != _mirrorsWas) { _mirrorsWas = Mirrors; _gpuDirty = true; }
                 if (PerCamera != _perCameraWas || cam.farClipPlane != _camFarWas || MirrorM() != _mirrorMWas) { _perCameraWas = PerCamera; _gpuDirty = true; }
-                bool shadowAgain = _gpuDirty || shadows != _shadowOn || shadowM != _shadowM || ShadowProxyM != _proxyMWas || (camPos - _shadowAt).sqrMagnitude > 100f;
+                bool shadowAgain = _gpuDirty || shadows != _shadowOn || shadowM != _shadowM || ProxyFromM != _proxyMWas || RealM != _realWas || (camPos - _shadowAt).sqrMagnitude > 100f;
                 bool mainAgain = shadowAgain || (camPos - _mainAt).sqrMagnitude > 16f || Vector3.Angle(camFwd, _mainFwd) > 3f;
                 if (mainAgain)
                 {
                     GeometryUtility.CalculateFrustumPlanes(cam, _planes);
                     for (int i = 0; i < 6; i++) _planes[i].distance += ViewMarginM;
                     foreach (var p in _parts) { p.Count = 0; p.CountFar = 0; }
-                    if (shadowAgain) { foreach (var bl in _blocks.Values) { bl.Used = false; foreach (var sp in bl.Parts.Values) sp.Count = 0; } _proxies.Clear(); }
+                    if (shadowAgain) { foreach (var bl in _blocks.Values) bl.Empty(); _proxies.Clear(); }
                     int cells = 0, trees = 0, treesView = 0;
                     _anyAll = _anyView = false;
                     // (mirrors off: only the probes' 25 m and the patches around the player kept as before)
@@ -279,41 +284,39 @@ namespace Biomes
                     // a flat mirror (reflectionPlaneScript) from the player's mirror image, up to twice its range away
                     var gs = settingsscript.s != null ? settingsscript.s.S : null;
                     float mirrorM = gs != null && gs.BMirrors ? gs.FMirrorDrawDistance + Mathf.Max(5f, reflectionMainScript.s != null ? 2f * reflectionMainScript.s.enableReflectionRange : 0f) : 0f;
-                    float others = !PerCamera ? float.MaxValue : Mathf.Max(AlwaysM, mirrorM);
+                    float others = !PerCamera ? float.MaxValue : Mirrors ? -1f : Mathf.Max(AlwaysM, mirrorM);
                     // (a patch reaching past the player's camera's far plane stays with every camera: the far camera shows its rest)
                     float camFar = cam.farClipPlane - ViewMarginM; _camFarWas = cam.farClipPlane; _mirrorMWas = MirrorM();
                     OthersM = PerCamera ? others : 0;
+                    bool perTree = PerTree; float realTo = RealM + RealBandM * 0.5f + 5f;
                     foreach (var (cell, c) in _drawn)
                     {
                         var d = cell.Gpu;
                         var b = d.Bounds;
                         float dist = Mathf.Sqrt((b.ClosestPoint(camPos) - camPos).sqrMagnitude);
+                        bool light = LightM > 0 && dist > LightM, lightShadow = LightM > 0 && dist > LightShadowM;
                         // shadows: every patch within the shadow distance, in view or not (a tree behind the camera can throw
                         // its shadow into the view), in 200 m blocks with their own bounds, so each shadow cascade draws only
                         // the blocks it covers (one batch for all of them drew every tree into every cascade: ~5 ms at 4K)
-                        if (shadowAgain && shadows && dist < shadowM && ShadowProxyM > 0 && dist > ShadowProxyM && ShadowMesh(c, cell) != null)
+                        bool seen = dist <= AlwaysM || GeometryUtility.TestPlanesAABB(_planes, b);
+                        bool casts = shadows && dist < shadowM, picture = casts && ProxyFromM > 0 && dist > ProxyFromM && ShadowMesh(c, cell) != null;
+                        if (shadowAgain && picture)
                             _proxies.Add(cell);   // further off: its trees' pictures cast the shadow (FarForest.ShadowProxyM)
-                        else if (shadowAgain && shadows && dist < shadowM)
+                        else if (shadowAgain && casts)
                         {
-                            long key = ((long)Math.Floor(cell.Centre.x / BlockM) << 32) ^ (long)(uint)(int)Math.Floor(cell.Centre.z / BlockM);
-                            if (!_blocks.TryGetValue(key, out var bl)) _blocks[key] = bl = new Block();
-                            if (!bl.Used) { bl.Used = true; bl.Bounds = b; } else bl.Bounds.Encapsulate(b);
-                            foreach (var kv in d.ByPart)
-                            {
-                                if (!bl.Parts.TryGetValue(kv.Key, out var sp)) bl.Parts[kv.Key] = sp = new ShadowPart();
-                                int need = sp.Count + kv.Value.Count;
-                                if (sp.M.Length < need) Array.Resize(ref sp.M, Math.Max(need, sp.M.Length * 2));
-                                kv.Value.CopyTo(sp.M, sp.Count); sp.Count = need;
-                            }
+                            AddTo(_blocks, cell, d, b, lightShadow);
                         }
-                        if (dist > AlwaysM && !GeometryUtility.TestPlanesAABB(_planes, b)) continue;
+                        if (!seen) continue;
+                        // (gathered again every 4 m: as much further than the last real tree)
+                        if (perTree && dist > realTo) continue;
                         cells++;
                         if (dist > others && dist + b.size.magnitude < camFar)
                         {
                             if (!_anyView) { _anyView = true; _viewBounds = b; } else _viewBounds.Encapsulate(b);
                             foreach (var kv in d.ByPart)
                             {
-                                var p = kv.Key; var list = kv.Value;
+                                var p = light && kv.Key.Light != null ? kv.Key.Light : kv.Key; var list = kv.Value;
+                                if (perTree) { int was = p.CountFar; p.CountFar = CopyNear(list, ref p.FrameFar, was, camPos, realTo); trees += p.CountFar - was; treesView += p.CountFar - was; continue; }
                                 int need = p.CountFar + list.Count;
                                 if (p.FrameFar.Length < need) Array.Resize(ref p.FrameFar, Math.Max(need, p.FrameFar.Length * 2));
                                 list.CopyTo(p.FrameFar, p.CountFar); p.CountFar = need;
@@ -324,7 +327,8 @@ namespace Biomes
                         if (!_anyAll) { _anyAll = true; _allBounds = b; } else _allBounds.Encapsulate(b);
                         foreach (var kv in d.ByPart)
                         {
-                            var p = kv.Key; var list = kv.Value;
+                            var p = light && kv.Key.Light != null ? kv.Key.Light : kv.Key; var list = kv.Value;
+                            if (perTree) { int was = p.Count; p.Count = CopyNear(list, ref p.Frame, was, camPos, realTo); trees += p.Count - was; continue; }
                             int need = p.Count + list.Count;
                             if (p.Frame.Length < need) Array.Resize(ref p.Frame, Math.Max(need, p.Frame.Length * 2));
                             list.CopyTo(p.Frame, p.Count); p.Count = need;
@@ -333,13 +337,14 @@ namespace Biomes
                     }
                     GpuCells = cells; GpuTrees = trees; GpuTreesView = treesView; GpuTreesAll = trees - treesView;
                     _mainAt = camPos; _mainFwd = camFwd;
-                    if (shadowAgain) { _shadowAt = camPos; _shadowOn = shadows; _shadowM = shadowM; _proxyMWas = ShadowProxyM; }
+                    if (shadowAgain) { _shadowAt = camPos; _shadowOn = shadows; _shadowM = shadowM; _proxyMWas = ProxyFromM; _realWas = RealM; }
                     _gpuDirty = false;
                 }
                 long tSubmit = System.Diagnostics.Stopwatch.GetTimestamp();
                 GpuCopyMs = GpuCopyMs * 0.95 + 0.05 * (tSubmit - tStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 int calls = 0;
                 ViewCameras(cam);
+                if (Ambient) AmbientNow();
                 foreach (var p in _parts)
                 {
                     if (SkipMain || (p.Count == 0 && p.CountFar == 0)) continue;
@@ -347,7 +352,7 @@ namespace Biomes
                     if (p.Count > 0)
                     {
                         rp.worldBounds = PerCamera && _anyAll ? _allBounds : new Bounds(camPos, Vector3.one * 4000f);
-                        for (int start = 0; start < p.Count; start += 1023) { Graphics.RenderMeshInstanced(rp, p.Mesh, p.Sub, p.Frame, Math.Min(1023, p.Count - start), start); calls++; }
+                        for (int start = 0; start < p.Count; start += 1023) { Lit(ref rp, Math.Min(1023, p.Count - start)); Graphics.RenderMeshInstanced(rp, p.Mesh, p.Sub, p.Frame, Math.Min(1023, p.Count - start), start); calls++; }
                     }
                     if (p.CountFar > 0)
                     {
@@ -355,7 +360,7 @@ namespace Biomes
                         for (int v = 0; v < Math.Max(1, _viewCams.Count); v++)
                         {
                             rp.camera = _viewCams.Count > 0 ? _viewCams[v] : null;
-                            for (int start = 0; start < p.CountFar; start += 1023) { Graphics.RenderMeshInstanced(rp, p.Mesh, p.Sub, p.FrameFar, Math.Min(1023, p.CountFar - start), start); calls++; }
+                            for (int start = 0; start < p.CountFar; start += 1023) { Lit(ref rp, Math.Min(1023, p.CountFar - start)); Graphics.RenderMeshInstanced(rp, p.Mesh, p.Sub, p.FrameFar, Math.Min(1023, p.CountFar - start), start); calls++; }
                         }
                     }
                 }
@@ -371,7 +376,7 @@ namespace Biomes
                         for (int start = 0; start < sp.Count; start += 1023) { Graphics.RenderMeshInstanced(rp, p.Mesh, p.Sub, sp.M, Math.Min(1023, sp.Count - start), start); calls++; }
                     }
                 }
-                var proxyMat = _proxies.Count > 0 && !SkipShadows ? ProxyMaterial() : null;
+                var proxyMat = _proxies.Count > 0 && !SkipShadows && !SkipProxies ? ProxyMaterial() : null;
                 if (proxyMat != null)
                 {
                     var rp = new RenderParams(proxyMat) { shadowCastingMode = ShadowCastingMode.ShadowsOnly, receiveShadows = false, layer = 0 };
@@ -429,7 +434,27 @@ namespace Biomes
         public static double BlockM = 200;
         static double _blockMWas = 200;
         sealed class ShadowPart { public Matrix4x4[] M = new Matrix4x4[128]; public int Count; }
-        sealed class Block { public bool Used; public Bounds Bounds; public readonly Dictionary<Part, ShadowPart> Parts = new Dictionary<Part, ShadowPart>(); }
+        sealed class Block
+        {
+            public bool Used; public Bounds Bounds; public readonly Dictionary<Part, ShadowPart> Parts = new Dictionary<Part, ShadowPart>();
+            public void Empty() { Used = false; foreach (var sp in Parts.Values) sp.Count = 0; }
+        }
+
+        /// A patch's trees into its block, their lighter models if asked for.
+        static void AddTo(Dictionary<long, Block> blocks, Cell cell, CellDraw d, Bounds b, bool light)
+        {
+            long key = ((long)Math.Floor(cell.Centre.x / BlockM) << 32) ^ (long)(uint)(int)Math.Floor(cell.Centre.z / BlockM);
+            if (!blocks.TryGetValue(key, out var bl)) blocks[key] = bl = new Block();
+            if (!bl.Used) { bl.Used = true; bl.Bounds = b; } else bl.Bounds.Encapsulate(b);
+            foreach (var kv in d.ByPart)
+            {
+                var part = light && kv.Key.Light != null ? kv.Key.Light : kv.Key;
+                if (!bl.Parts.TryGetValue(part, out var sp)) bl.Parts[part] = sp = new ShadowPart();
+                int need = sp.Count + kv.Value.Count;
+                if (sp.M.Length < need) Array.Resize(ref sp.M, Math.Max(need, sp.M.Length * 2));
+                kv.Value.CopyTo(sp.M, sp.Count); sp.Count = need;
+            }
+        }
         static readonly Dictionary<long, Block> _blocks = new Dictionary<long, Block>();
         /// The patches whose shadows come from their pictures this frame (ShadowProxyM), and how many.
         static readonly List<Cell> _proxies = new List<Cell>();
@@ -492,11 +517,44 @@ namespace Biomes
             layer = p.Layer,
             receiveShadows = p.Receive,
             shadowCastingMode = cast,
-            // the scene's ambient light directly: the world has no baked light probes, so objects get the same; asking
-            // for probes on instanced draws made every tree black on an AMD card (7800 XT)
+            // asking for probes on instanced draws made every tree black on an AMD card (7800 XT); Off leaves a batch without
+            // the scene's ambient light (an object gets it either way): Lit() hands it over for the draws that are seen
             lightProbeUsage = LightProbeUsage.Off,
             reflectionProbeUsage = ReflectionProbeUsage.Off,
         };
+
+        // The ambient light for batches. The Standard shader's instanced variants read it per instance, from arrays the
+        // caller has to fill. (The sun needs Biomes/TreeBatch: see there.) The game has one ambient light for the whole
+        // world, so every instance gets the same; in a few array sizes, as a draw uploads its whole array.
+        static readonly int[] LitSizes = { 32, 128, 512, 1023 };
+        static readonly MaterialPropertyBlock[] _lit = new MaterialPropertyBlock[LitSizes.Length];
+        static SphericalHarmonicsL2 _litFor;
+        /// Tests: off draws the batches without ambient light, as before.
+        public static bool Ambient = true;
+        public static int GpuLitMade;
+
+        /// Once a frame before drawing: the arrays made again when the ambient light changed (the time of day, a storm).
+        static void AmbientNow()
+        {
+            var now = RenderSettings.ambientProbe;
+            bool same = _lit[0] != null;
+            for (int c = 0; same && c < 3; c++) for (int k = 0; k < 9; k++) if (Mathf.Abs(now[c, k] - _litFor[c, k]) > 0.002f) { same = false; break; }
+            if (same) return;
+            _litFor = now; GpuLitMade++;
+            for (int i = 0; i < LitSizes.Length; i++)
+            {
+                var block = _lit[i] ??= new MaterialPropertyBlock(); var sh = new SphericalHarmonicsL2[LitSizes[i]]; var open = new Vector4[LitSizes[i]];
+                for (int k = 0; k < sh.Length; k++) { sh[k] = now; open[k] = Vector4.one; }
+                block.CopySHCoefficientArraysFrom(sh); block.CopyProbeOcclusionArrayFrom(open);
+            }
+        }
+
+        static void Lit(ref RenderParams rp, int count)
+        {
+            if (!Ambient) return;
+            int i = 0; while (i < LitSizes.Length - 1 && LitSizes[i] < count) i++;
+            rp.lightProbeUsage = LightProbeUsage.CustomProvided; rp.matProps = _lit[i];
+        }
 
         public static string GpuStats => $"{{\"on\":{(Gpu ? "true" : "false")},\"patches\":{_drawn.Count},\"drawnPatches\":{GpuCells},\"instances\":{GpuTrees},\"calls\":{GpuCalls},\"colliders\":{GpuColliders},\"pooledColliders\":{_colliderPool.Count},\"parts\":{_parts.Count},\"copyMs\":{GpuCopyMs:0.00},\"submitMs\":{GpuSubmitMs:0.00},\"error\":\"{GpuError.Split('\n')[0].Replace("\"", "'")}\"}}";
     }

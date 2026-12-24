@@ -455,6 +455,19 @@ namespace Biomes
                    ",\"categories\":" + Str(string.Join("; ", cats)) + ",\"examples\":" + Str(string.Join("; ", ex)) + "}";
         }
 
+        /// How far each kind of scattered object is drawn, against how far the detailed land reaches and where the distant
+        /// land's shader pushes it down (an object beyond the detailed land stands over lowered land).
+        public static string DrawReach()
+        {
+            var o = new List<string>();
+            foreach (var g in UnityEngine.Object.FindObjectsOfType<terrainGenScript>())
+                o.Add((g.isDistantTerrain ? "far land " : "near land ") + F(g.drawDistance) + " m, step " + F(g.vertexDist) + (g.isDistantTerrain && g.material != null && g.material.HasProperty("_Amount")
+                    ? ", down " + F(g.material.GetFloat("_Amount")) + " from " + F(g.material.GetFloat("_NearDist")) + " to " + F(g.material.GetFloat("_FarDist")) : ""));
+            foreach (var g in UnityEngine.Object.FindObjectsOfType<objGenScript>())
+                if (g.categories != null) foreach (var c in g.categories) if (!c.disable) o.Add(c.name + " " + F(c.currentDrawDist) + " m (" + F(c.drawDistPercent) + ", " + F(c.drawDistMin) + "-" + F(c.drawDistMax) + ") " + c.generatedChunks.Count + " chunks");
+            return Str(string.Join("; ", o));
+        }
+
         /// The distant land against Biomes' own heights: for the game's far ring (newFarTerrainScript, its own noise),
         /// its distant terrain tiles (terrainGenScript.isDistantTerrain) and the near tiles, every `step`-th vertex's
         /// height minus World.Height there, by distance from the player.
@@ -496,6 +509,68 @@ namespace Biomes
                 Stats((gen.isDistantTerrain ? "distant " : "near ") + gen.name + " draw " + F(Math.Round(gen.drawDistance)) + " tile " + F(Math.Round(gen.tileSize)) + (listed ? " (map's setting)" : " (own setting)"), mfs);
             }
             return "{" + string.Join(",", parts) + "}";
+        }
+
+        /// The drawn water (far tiles and near ones) against the land the game draws over the same spot: every corner and
+        /// middle of its triangles, by distance: how many lie under the land, and how far the worked-out land is off.
+        public static string WaterUnderLand()
+        {
+            var w = Landscape.World; if (w == null) return "{\"error\":\"not in a Biomes world\"}";
+            var me = mainscript.GlobalFromUnityPos(mainscript.s.player.transform.position);
+            var land = new List<(double x0, double z0, double size, float s, int res, Vector3[] v, double y, bool other, float near, float far, float amount)>(); var info = new List<string>();
+            foreach (var gen in UnityEngine.Object.FindObjectsOfType<terrainGenScript>())
+            {
+                info.Add(gen.name + (gen.isDistantTerrain ? " distant" : "") + " tile " + F(gen.tileSize) + " step " + F(gen.vertexDist) + " draw " + F(gen.drawDistance) + " made " + (gen.terrains != null ? gen.terrains.Count : 0) + (gen.isDistantTerrain && gen.material != null ? " pushed down " + F(gen.material.GetFloat("_Amount")) + " from " + F(gen.material.GetFloat("_NearDist")) + " to " + F(gen.material.GetFloat("_FarDist")) : ""));
+                float pn = 0, pf = 0, pa = 0; if (gen.isDistantTerrain && gen.material != null) { pa = gen.material.GetFloat("_Amount"); pn = gen.material.GetFloat("_NearDist"); pf = gen.material.GetFloat("_FarDist"); }
+                if (gen.terrains == null) continue;
+                foreach (var t in gen.terrains.Values)
+                {
+                    var mf = t != null ? t.GetComponent<MeshFilter>() : null; if (mf == null || mf.sharedMesh == null) continue;
+                    var r = mf.GetComponent<Renderer>(); if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                    var v = mf.sharedMesh.vertices; int res = (int)Math.Round(Math.Sqrt(v.Length)); if (res * res != v.Length || res < 2) continue;
+                    var o = mainscript.GlobalFromUnityPos(mf.transform.TransformPoint(v[0])); float s = v[1].x - v[0].x; if (s <= 0) continue;
+                    // which way its squares are split: true where the first one's diagonal runs from south-east to north-west
+                    bool other = true; var tr = mf.sharedMesh.triangles;
+                    for (int k = 0; k + 2 < tr.Length; k += 3) { bool a0 = false, a3 = false; for (int q = 0; q < 3; q++) { a0 |= tr[k + q] == 0; a3 |= tr[k + q] == res + 1; } if (a0 && a3) { other = false; break; } }
+                    land.Add((o.x, o.z, s * (res - 1), s, res, v, o.y - v[0].y, other, pn, pf, pa));
+                }
+            }
+            double At(double x, double z, int layer)   // 0 the near land, 1 the distant, 2 the far, as the game draws them: pushed down by the player
+            {
+                double best = double.NaN;
+                foreach (var l in land)
+                {
+                    if ((l.s > 500 ? 2 : l.s > 10 ? 1 : 0) != layer || x < l.x0 || z < l.z0 || x > l.x0 + l.size || z > l.z0 + l.size) continue;
+                    double gx = (x - l.x0) / l.s, gz = (z - l.z0) / l.s; int i = Math.Min(l.res - 2, (int)gx), j = Math.Min(l.res - 2, (int)gz); double fx = gx - i, fz = gz - j;
+                    double h00 = l.v[j * l.res + i].y, h10 = l.v[j * l.res + i + 1].y, h01 = l.v[(j + 1) * l.res + i].y, h11 = l.v[(j + 1) * l.res + i + 1].y, h;
+                    if (l.other) h = fx + fz <= 1 ? h00 + (h10 - h00) * fx + (h01 - h00) * fz : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+                    else h = fx >= fz ? h00 + (h10 - h00) * fx + (h11 - h10) * fz : h00 + (h01 - h00) * fz + (h11 - h01) * fx;
+                    h += l.y; if (l.far != l.near) { double away = Math.Sqrt((x - me.x) * (x - me.x) + (z - me.z) * (z - me.z)); h -= Math.Abs(l.amount) * (1 - Math.Max(0, Math.Min(1, (away - l.near) / (l.far - l.near)))); }
+                    if (double.IsNaN(best) || h > best) best = h;
+                }
+                return best;
+            }
+            var rows = new SortedDictionary<string, int[]>(); var off = new SortedDictionary<string, double[]>(); var where = new List<string>();
+            void Of(string kind, IEnumerable<GameObject> gos)
+            {
+                foreach (var go in gos)
+                {
+                    if (go == null) continue; var mf = go.GetComponent<MeshFilter>(); if (mf == null || mf.sharedMesh == null) continue;
+                    var v = mf.sharedMesh.vertices; var t = mf.sharedMesh.triangles;
+                    for (int k = 0; k + 2 < t.Length; k += 3)
+                    {
+                        var g = mainscript.GlobalFromUnityPos(mf.transform.TransformPoint((v[t[k]] + v[t[k + 1]] + v[t[k + 2]]) / 3));
+                        double d = Math.Sqrt((g.x - me.x) * (g.x - me.x) + (g.z - me.z) * (g.z - me.z)); string key = kind + " " + (d < 400 ? "a 0-400" : d < 600 ? "b 400-600" : d < 900 ? "c 600-900" : d < 1500 ? "d 900-1500" : d < 3000 ? "e 1500-3000" : "f 3000+");
+                        if (!rows.TryGetValue(key, out var e)) { rows[key] = e = new int[5]; off[key] = new double[2]; } e[0]++;
+                        for (int l = 0; l < 3; l++) { double h = At(g.x, g.z, l); if (double.IsNaN(h) || h <= g.y) continue; e[1 + l]++; if (where.Count < 10 && e[1 + l] % 60 == 1) where.Add(kind + " " + F(Math.Round(g.x)) + "," + F(Math.Round(g.z)) + " " + F(Math.Round(d)) + " m off, " + F(Math.Round(h - g.y, 1)) + " m under layer " + l); }
+                        double mine = FarWater.LandAt(w, g.x, g.z), real = At(g.x, g.z, 1); if (!double.IsNaN(mine) && !double.IsNaN(real) && d > 900) { double o = Math.Abs(mine - real); off[key][0] += o; off[key][1] = Math.Max(off[key][1], o); }
+                    }
+                }
+            }
+            Of("far", FarWater.Roots()); Of("near", WaterSurfaces.Roots());
+            var sb = new System.Text.StringBuilder("{\"land\":" + Str(string.Join("; ", info)) + ",\"split\":" + Str("other way on " + land.FindAll(l => l.s > 10 && l.other).Count + " of " + land.FindAll(l => l.s > 10).Count + " distant tiles"));
+            foreach (var kv in rows) sb.Append("," + Str(kv.Key) + ":" + Str(kv.Value[0] + " triangles, under the near land " + kv.Value[1] + ", the distant " + kv.Value[2] + ", the far " + kv.Value[3] + "; distant land worked out off by " + F(Math.Round(off[kv.Key][0] / kv.Value[0], 2)) + " m, worst " + F(Math.Round(off[kv.Key][1], 1))));
+            return sb.Append(",\"where\":" + Str(string.Join("; ", where)) + ",\"far\":" + Str(FarWater.Stats) + "}").ToString();
         }
 
         /// Hide (0) or show (1) the game's far ring, for a picture with and without it.
@@ -1177,6 +1252,32 @@ namespace Biomes
             return sb.Append("]}").ToString();
         }
 
+        /// The land across the 10 km lines round chunk i/j (all four sides), every `every` m: how many places step by more
+        /// than 1 m within 1 m, and the highest steps (m at x,z) with the road distances either side. `know` 0/1: with the
+        /// distance fields' edges as before / as now (RoadLine.EdgesKnow; stays that way: for a test's own world).
+        public static string EdgeSteps(int i, int j, double every, int know)
+        {
+            var w = Landscape.World; double c = RoadLine.ChunkSize; if (w == null || c <= 0) return "no world";
+            if (RoadLine.EdgesKnow != (know != 0)) { RoadLine.EdgesKnow = know != 0; RoadLine.ForgetDistances(); }
+            var ci = System.Globalization.CultureInfo.InvariantCulture; var t = System.Diagnostics.Stopwatch.StartNew();
+            long f0 = RoadLine.FieldsMade, e0 = RoadLine.EdgeTicks, p0 = RoadLine.PathsMade; int n = 0, over = 0, over10 = 0; var worst = new List<(double d, string s)>();
+            for (int side = 0; side < 4; side++)
+                for (double a = every / 2; a < c; a += every)
+                {
+                    double line = ((side < 2 ? i : j) + (side % 2 == 0 ? -0.5 : 0.5)) * c, along = ((side < 2 ? j : i) - 0.5) * c + a;
+                    double ax = side < 2 ? line - 0.5 : along, az = side < 2 ? along : line - 0.5, bx = side < 2 ? line + 0.5 : along, bz = side < 2 ? along : line + 0.5;
+                    double d = Math.Abs(Landscape.Ground(ax, az) - Landscape.Ground(bx, bz)); n++;
+                    // (a sheer canyon wall is as steep: it only counts where the road distances disagree)
+                    double ra = RoadLine.Distance(ax, az), rb = RoadLine.Distance(bx, bz);
+                    if (d <= 1 || Math.Abs(ra - rb) < 3) continue;
+                    over++; if (d > 10) over10++;
+                    worst.Add((d, string.Format(ci, "{0:F0}m@{1:F0},{2:F0}(road {3:F0}/{4:F0})", d, ax, az, ra, rb)));
+                }
+            worst.Sort((p, q) => q.d.CompareTo(p.d)); if (worst.Count > 4) worst.RemoveRange(4, worst.Count - 4);
+            return string.Format(ci, "know {0}: {1} places, {2} over 1 m, {3} over 10 m; {4} fields, edges {5:F0} ms, all {6} ms, {8} chunks' roads planned; {7}", know, n, over, over10,
+                RoadLine.FieldsMade - f0, (RoadLine.EdgeTicks - e0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency, t.ElapsedMilliseconds, string.Join(" ", worst.ConvertAll(q => q.s)), RoadLine.PathsMade - p0);
+        }
+
         /// Stand on the ground at global x/z (plus `above` m) and face the point lx/lz: for screenshots.
         public static string Look(double x, double z, double lx, double lz, double above)
         {
@@ -1236,6 +1337,48 @@ namespace Biomes
             rows.Sort((a, b) => a.d.CompareTo(b.d));
             var sb = new List<string>(); for (int i = 0; i < rows.Count && i < 12; i++) sb.Add(rows[i].s);
             return string.Join(" | ", sb);
+        }
+
+        /// The visible renderers whose root and material hold these words, by object name: how many of each.
+        public static string VisibleNames(string root, string mat)
+        {
+            var d = new Dictionary<string, int>();
+            foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+            {
+                if (r == null || !r.isVisible || r.sharedMaterial == null || !r.transform.root.name.Contains(root) || !r.sharedMaterial.name.Contains(mat)) continue;
+                var mf = r.GetComponent<MeshFilter>();
+                string k = r.name + "<" + (r.transform.parent != null ? r.transform.parent.name : "") + " mesh " + (mf != null && mf.sharedMesh != null ? mf.sharedMesh.name + (mf.sharedMesh.isReadable ? "" : " locked") : "-") + " inst " + r.sharedMaterial.enableInstancing + " " + r.sharedMaterial.shader.name + " lod " + (r.GetComponentInParent<LODGroup>() != null);
+                d.TryGetValue(k, out int n); d[k] = n + 1;
+            }
+            var l = new List<KeyValuePair<string, int>>(d); l.Sort((a, b) => b.Value.CompareTo(a.Value));
+            var o = new List<string>(); for (int i = 0; i < l.Count && i < 30; i++) o.Add(l[i].Value + "x " + l[i].Key);
+            return string.Join("; ", o);
+        }
+
+        static readonly List<Renderer> _hiddenBy = new List<Renderer>();
+        /// Those renderers off (1) or everything back (0): what they cost.
+        public static string HideBy(string root, string mat, int hide)
+        {
+            if (hide == 0) { foreach (var r in _hiddenBy) if (r != null) r.enabled = true; int n = _hiddenBy.Count; _hiddenBy.Clear(); return "back " + n; }
+            foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+                if (r != null && r.enabled && r.sharedMaterial != null && r.transform.root.name.Contains(root) && r.sharedMaterial.name.Contains(mat)) { r.enabled = false; _hiddenBy.Add(r); }
+            return "hidden " + _hiddenBy.Count;
+        }
+
+        /// The visible renderers by material, most first: how many, thousand triangles, how many cast shadows.
+        public static string VisibleBy(int top)
+        {
+            var d = new Dictionary<string, (int n, long t, int s)>();
+            foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+            {
+                if (r == null || !r.isVisible) continue;
+                long t = 0; var mf = r.GetComponent<MeshFilter>(); if (mf != null && mf.sharedMesh != null) for (int i = 0; i < mf.sharedMesh.subMeshCount; i++) t += mf.sharedMesh.GetIndexCount(i) / 3;
+                string k = r.transform.root.name.Split('(')[0] + "/" + (r.sharedMaterial != null ? r.sharedMaterial.name.Replace(" (Instance)", "") : "-");
+                d.TryGetValue(k, out var v); d[k] = (v.n + r.sharedMaterials.Length, v.t + t, v.s + (r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off ? 1 : 0));
+            }
+            var l = new List<KeyValuePair<string, (int n, long t, int s)>>(d); l.Sort((a, b) => b.Value.n.CompareTo(a.Value.n));
+            var o = new List<string>(); for (int i = 0; i < l.Count && i < top; i++) o.Add($"{l[i].Key} {l[i].Value.n} draws {l[i].Value.t / 1000}k {l[i].Value.s} cast");
+            return string.Join("; ", o);
         }
 
         /// What the cameras draw now: visible renderers, those casting shadows, their materials and triangles, split by
@@ -1664,6 +1807,119 @@ namespace Biomes
                 }
             }
             return $"chunks {chunks} links both {both} only game {onlyGame} only copy {onlyCopy}; dot heights {F(Math.Round(ymin))}..{F(Math.Round(ymax))}; " + string.Join("; ", exGame) + " | " + string.Join("; ", ex);
+        }
+
+        /// Crossroads worlds, `half` chunks either way of chunk i/j: every junction (a dot three or more roads meet at) and
+        /// what is under it, its approach roads' grades over the first 60 m, and roads that cross with no dot there.
+        /// Rows "J x z roads bridge river gap maxGrade biome" (bridge: 1 when a bridge stands within 25 m of it) and "X x z dy".
+        public static string Junctions(long i0, long j0, long half)
+        {
+            var w = Landscape.World; if (w == null || !RoadLine.Cross) return "not a crossroads world";
+            var at = new Dictionary<(long, long), (double x, double z, List<(double x, double z)> to)>(); var lines = new List<(double ax, double az, double bx, double bz, int line)>(); int nl = 0;
+            void Link(double ax, double az, double bx, double bz)
+            {
+                var k = ((long)Math.Round(ax), (long)Math.Round(az)); if (!at.TryGetValue(k, out var d)) at[k] = d = (ax, az, new List<(double, double)>());
+                d.to.Add((bx, bz));
+            }
+            for (long i = i0 - half; i <= i0 + half; i++)
+                for (long j = j0 - half; j <= j0 + half; j++)
+                {
+                    var p = RoadLine.CrossPath(i, j); if (p == null || p == RoadLine.RoadPath.None) continue;
+                    var st = p.LineStarts;
+                    for (int l = 0; l < st.Length; l++)
+                    {
+                        int a = st[l], b = l + 1 < st.Length ? st[l + 1] : p.PointCount; nl++;
+                        // the road's own first bend away from each end, not the straight link
+                        int s1 = Math.Min(a + 3, b - 1), s2 = Math.Max(b - 4, a);
+                        Link(p.Num(a, 0), p.Num(a, 1), p.Num(s1, 0), p.Num(s1, 1)); Link(p.Num(b - 1, 0), p.Num(b - 1, 1), p.Num(s2, 0), p.Num(s2, 1));
+                        for (int q = a; q + 1 < b; q++) lines.Add((p.Num(q, 0), p.Num(q, 1), p.Num(q + 1, 0), p.Num(q + 1, 1), nl));
+                    }
+                }
+            var sb = new System.Text.StringBuilder(); int n3 = 0, onBridge = 0, ends = 0;
+            foreach (var d in at.Values)
+            {
+                if (d.to.Count < 3) { if (d.to.Count == 1) ends++; continue; }
+                n3++; bool bridge = w.Bridge(d.x, d.z, 4);
+                for (int k = 0; k < 8 && !bridge; k++) bridge = w.Bridge(d.x + 25 * Math.Cos(k * Math.PI / 4), d.z + 25 * Math.Sin(k * Math.PI / 4), 4);
+                if (bridge) onBridge++;
+                double y = w.RoadHeight(d.x, d.z), g = 0; var bw = w.Regions.Weights(d.x, d.z);
+                foreach (var t in d.to) { double len = Math.Sqrt((t.x - d.x) * (t.x - d.x) + (t.z - d.z) * (t.z - d.z)); if (len > 1) g = Math.Max(g, Math.Abs(w.RoadHeight(t.x, t.z) - y) / len * 100); }
+                sb.Append("J ").Append(F(Math.Round(d.x))).Append(' ').Append(F(Math.Round(d.z))).Append(' ').Append(d.to.Count).Append(bridge ? " 1 " : " 0 ").Append(F(Math.Round(w.Waters.RiverUnder(d.x, d.z, bw), 2))).Append(' ')
+                  .Append(F(Math.Round(y - w.Land(d.x, d.z), 1))).Append(' ').Append(F(Math.Round(g, 1))).Append(' ').Append(bw.Own).Append('|');
+            }
+            // crossings: segments of two roads that meet away from their shared dots, found on a 200 m grid
+            var grid = new Dictionary<(long, long), List<int>>(); int cross = 0;
+            for (int q = 0; q < lines.Count; q++) { var k = ((long)Math.Floor(lines[q].ax / 200), (long)Math.Floor(lines[q].az / 200)); if (!grid.TryGetValue(k, out var c)) grid[k] = c = new List<int>(); c.Add(q); }
+            foreach (var kv in grid)
+                foreach (int q in kv.Value)
+                    for (int ox = -1; ox <= 1; ox++) for (int oz = -1; oz <= 1; oz++)
+                    {
+                        if (!grid.TryGetValue((kv.Key.Item1 + ox, kv.Key.Item2 + oz), out var c)) continue;
+                        foreach (int r in c)
+                        {
+                            if (r <= q || lines[r].line == lines[q].line) continue; var A = lines[q]; var B = lines[r];
+                            double rx = A.bx - A.ax, rz = A.bz - A.az, sx = B.bx - B.ax, sz = B.bz - B.az, den = rx * sz - rz * sx; if (Math.Abs(den) < 1e-9) continue;
+                            double t = ((B.ax - A.ax) * sz - (B.az - A.az) * sx) / den, u = ((B.ax - A.ax) * rz - (B.az - A.az) * rx) / den; if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+                            double x = A.ax + t * rx, z = A.az + t * rz; bool dot = false;
+                            foreach (var d in at.Values) if (Math.Abs(d.x - x) < 40 && Math.Abs(d.z - z) < 40) { dot = true; break; }
+                            if (!dot) { cross++; sb.Append("X ").Append(F(Math.Round(x))).Append(' ').Append(F(Math.Round(z))).Append('|'); }
+                        }
+                    }
+            return $"dots {at.Count} ends {ends} junctions {n3} on or at a bridge {onBridge} crossings without a junction {cross}|" + sb;
+        }
+
+        /// Crossroads worlds, `half` chunks round chunk i/j: the roads as they are built: how many are planned, how steep over
+        /// 100 m (share of road over 8 / 12 %, worst), the tightest bends, and where two run side by side (nearer than 14 m,
+        /// more than 60 m from any dot): "S x z" rows; "G x z grade" the steepest, "B x z radius" the tightest.
+        public static string NetSurvey(long i0, long j0, long half)
+        {
+            var w = Landscape.World; if (w == null || !RoadLine.Cross) return "not a crossroads world";
+            var t0 = System.Diagnostics.Stopwatch.StartNew(); int links = 0, planned = 0; double km = 0, o8 = 0, o12 = 0, bends = 0; var gs = new List<(double g, double x, double z)>(); var bs = new List<(double r, double x, double z)>(); var side = new List<string>(); double deep = 0, high = 0, cutKm = 0;
+            for (long i = i0 - half; i <= i0 + half; i++)
+                for (long j = j0 - half; j <= j0 + half; j++)
+                {
+                    var p = RoadLine.CrossPath(i, j); if (p == null || p == RoadLine.RoadPath.None) continue;
+                    var st = p.LineStarts;
+                    for (int l = 0; l < st.Length; l++)
+                    {
+                        int a = st[l], b = l + 1 < st.Length ? st[l + 1] : p.PointCount; links++; bool pl = !double.IsNaN(p.Num(a + 1, 5)); if (pl) planned++;
+                        double ax = p.Num(a, 0), az = p.Num(a, 1), bx = p.Num(b - 1, 0), bz = p.Num(b - 1, 1);
+                        var y = new double[b - a]; for (int q = a; q < b; q++) y[q - a] = pl ? p.Num(q, 5) : w.RoadHeightPlain(p.Num(q, 0), p.Num(q, 1));
+                        int step = 20, gap = 4;
+                        double seg = Math.Sqrt(Math.Pow(p.Num(a + 1, 0) - ax, 2) + Math.Pow(p.Num(a + 1, 1) - az, 2)); if (seg > 0.5) step = Math.Max(1, (int)Math.Round(100 / seg)); gap = Math.Max(1, (int)Math.Round(20 / Math.Max(1, seg)));
+                        km += (b - a) * seg / 1000;
+                        for (int q = a; q + step < b; q += gap)
+                        {
+                            double g = Math.Abs(y[q + step - a] - y[q - a]) / (step * seg) * 100; if (g > 8) o8 += gap * seg / 1000; if (g > 12) o12 += gap * seg / 1000;
+                            if (g > 9) gs.Add((g, p.Num(q, 0), p.Num(q, 1)));
+                            double land = w.NaturalHeight(p.Num(q, 0), p.Num(q, 1)) - y[q - a]; if (land > deep) deep = land; if (-land > high) high = -land; if (land > 15) cutKm += gap * seg / 1000;
+                        }
+                        for (int q = a + gap; q + gap < b; q += gap)
+                        {
+                            double ux = p.Num(q, 0) - p.Num(q - gap, 0), uz = p.Num(q, 1) - p.Num(q - gap, 1), vx = p.Num(q + gap, 0) - p.Num(q, 0), vz = p.Num(q + gap, 1) - p.Num(q, 1);
+                            double lu = Math.Sqrt(ux * ux + uz * uz), lv = Math.Sqrt(vx * vx + vz * vz); if (lu < 1 || lv < 1) continue;
+                            double turn = Math.Acos(Math.Max(-1, Math.Min(1, (ux * vx + uz * vz) / (lu * lv)))), r = turn > 1e-4 ? (lu + lv) / 2 / turn : 1e9; if (r < 60) { bends++; bs.Add((r, p.Num(q, 0), p.Num(q, 1))); }
+                            double x = p.Num(q, 0), z = p.Num(q, 1), da = Math.Sqrt((x - ax) * (x - ax) + (z - az) * (z - az)), db = Math.Sqrt((x - bx) * (x - bx) + (z - bz) * (z - bz));
+                            if (da > 60 && db > 60 && RoadLine.OtherRoad(x, z, (p, l), 14) < 13.9 && side.Count < 400) side.Add("S " + F(Math.Round(x)) + " " + F(Math.Round(z)));
+                        }
+                    }
+                }
+            gs.Sort((a, b) => b.g.CompareTo(a.g)); bs.Sort((a, b) => a.r.CompareTo(b.r));
+            var sb = new System.Text.StringBuilder($"links {links} planned {planned} km {F(Math.Round(km))} over8% {F(Math.Round(100 * o8 / Math.Max(1, km), 1))} over12% {F(Math.Round(100 * o12 / Math.Max(1, km), 1))} worst {F(Math.Round(gs.Count > 0 ? gs[0].g : 0, 1))} bends<60m {bends} side by side {side.Count} deepest cut {F(Math.Round(deep))} highest bank {F(Math.Round(high))} cut>15m km {F(Math.Round(cutKm, 1))} in {t0.ElapsedMilliseconds} ms, planning {RoadRoute.CrossPlanMs} ms in all, asked {RoadNet.Asked}|");
+            for (int k = 0; k < Math.Min(4, gs.Count); k++) sb.Append($"G {F(Math.Round(gs[k].x))} {F(Math.Round(gs[k].z))} {F(Math.Round(gs[k].g, 1))}|");
+            for (int k = 0; k < Math.Min(4, bs.Count); k++) sb.Append($"B {F(Math.Round(bs[k].x))} {F(Math.Round(bs[k].z))} {F(Math.Round(bs[k].r))}|");
+            for (int k = 0; k < Math.Min(12, side.Count); k++) sb.Append(side[k]).Append('|');
+            return sb.ToString();
+        }
+
+        /// What the planned net cost so far.
+        public static string NetCost()
+        {
+            double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency; var w = Landscape.World; if (w == null) return "no world";
+            var r = new System.Random(3); var t = System.Diagnostics.Stopwatch.StartNew(); double sink = 0; for (int i = 0; i < 4000; i++) sink += w.NaturalHeight(r.NextDouble() * 9000, 60000 + r.NextDouble() * 9000);
+            double natural = t.Elapsed.TotalMilliseconds / 4; t.Restart(); for (int i = 0; i < 4000; i++) sink += RoadNet.Distance(r.NextDouble() * 9000, 60000 + r.NextDouble() * 9000); double dist = t.Elapsed.TotalMilliseconds / 4;
+            t.Restart(); for (int i = 0; i < 4000; i++) sink += w.Junctions == null ? 0 : w.Junctions.Canyon(r.NextDouble() * 9000, 60000 + r.NextDouble() * 9000); double jn = t.Elapsed.TotalMilliseconds / 4;
+            return $"plans {RoadRoute.Planned} in {RoadRoute.CrossPlanMs} ms (dot heights {RoadRoute.CrossDotMs}): {Core.Router.Cost()} | nets {RoadLine.NetsMade}: make {RoadLine.NetMake * ms:F0} wait {RoadLine.NetWait * ms:F0} ms | fields {RoadLine.FieldsMade}: {RoadLine.FieldTicks * ms:F0} ms | a height {natural:F1} us, link distance {dist:F1} us, junction {jn:F1} us, {(sink > 1e99 ? 1 : 0)}";
         }
 
         /// The planned roads from z0 to z1 as points every `step` m: "x,z,y" separated by spaces, links by "|"; and the
@@ -2147,6 +2403,7 @@ namespace Biomes
             _hiddenNamed.Clear();
             return "shown again " + n;
         }
+        public static string WaterGaps(double x, double z, double r) => WaterSurfaces.Gaps(x, z, r);
         public static string WaterStale(double x, double z, double r) => WaterSurfaces.Stale(x, z, r);
 
         /// Across the road at its point nearest x/z: every `step` m out to `half` m each side, the ground (World.Height),
@@ -2240,6 +2497,56 @@ namespace Biomes
             if (Core.Landforms.Dynamic == Core.Landforms.DynamicRoads.Off) return "off (" + RoadStyle.Current + ")";
             w.Forms.Character(x, z, out double c, out double h, out double r);
             return $"{F(Math.Round(w.Forms.CharacterValue(x, z), 2))} crests {F(Math.Round(c, 1))} m hills {F(Math.Round(h, 1))} m relief x{F(Math.Round(r, 2))}";
+        }
+
+        /// Rivers crossing the main road from z0 on: x, z, level, frozen (1/0) each, up to `max` over `km` km.
+        public static string Rivers(double z0, double km, int max)
+        {
+            var w = Landscape.World; if (w == null) return "none"; var l = new List<string>(); double last = -1e9;
+            for (double z = z0; z < z0 + km * 1000 && l.Count < max; z += 40)
+            {
+                if (z - last < 800) continue;
+                double x = RoadLine.XAt(z); if (double.IsNaN(x)) x = 0;
+                var b = w.Regions.Weights(x, z);
+                if (w.Waters.RiverUnder(x, z, b) <= 0.9) continue;
+                last = z; l.Add(F(Math.Round(x)) + " " + F(z) + " " + F(Math.Round(w.Waters.Level(x, z), 2)) + " " + (w.Waters.Frozen(x, z) ? 1 : 0) + " " + b.Own);
+            }
+            return string.Join("|", l);
+        }
+
+        public static string RiverLevelAt(double x, double z) { var w = Landscape.World; return w == null ? "none" : F(Math.Round(w.WaterLevel(x, z), 3)); }
+
+        /// Jumps in the river's level along its middle line: walks `half` m both ways and gives the biggest differences over 10 m.
+        public static string RiverJumps(double x, double z, double half)
+        {
+            var L = new List<double[]>(); foreach (var p in RiverLine(x, z, half, 10).Split('|')) { var c = p.Split(' '); if (c.Length == 4) L.Add(Array.ConvertAll(c, v => double.Parse(v, CultureInfo.InvariantCulture))); }
+            var J = new List<(double d, string at)>(); int wet = 0;
+            for (int i = 1; i < L.Count; i++) if (!double.IsNaN(L[i][2]) && !double.IsNaN(L[i - 1][2])) { wet++; J.Add((Math.Abs(L[i][2] - L[i - 1][2]), F(L[i][0]) + "," + F(L[i][1]))); }
+            J.Sort((a, b) => b.d.CompareTo(a.d)); var o = new List<string>(); for (int i = 0; i < 4 && i < J.Count; i++) o.Add(F(Math.Round(J[i].d, 2)) + " m at " + J[i].at);
+            return "points " + L.Count + ", wet pairs " + wet + ": " + string.Join("; ", o);
+        }
+
+        /// The middle of the river past x/z, from the point nearest on, both ways: "x z level ground" every `step` m.
+        public static string RiverLine(double x, double z, double half, double step)
+        {
+            var w = Landscape.World; if (w == null) return "none"; var o = new List<string>(); const double e = 2;
+            for (int dir = -1; dir <= 1; dir += 2)
+            {
+                double px = x, pz = z; var part = new List<string>();
+                for (double t = 0; t <= half; t += step)
+                {
+                    double gx = 0, gz = 0, gg = 1;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        double n = w.Waters.LineValue(px, pz); gx = (w.Waters.LineValue(px + e, pz) - n) / e; gz = (w.Waters.LineValue(px, pz + e) - n) / e; gg = Math.Sqrt(gx * gx + gz * gz);
+                        if (gg < 1e-12) break; px -= n * gx / (gg * gg); pz -= n * gz / (gg * gg);
+                    }
+                    if (dir == 1 || t > 0) part.Add(F(Math.Round(px, 1)) + " " + F(Math.Round(pz, 1)) + " " + F(Math.Round(w.WaterLevel(px, pz), 2)) + " " + F(Math.Round(w.Height(px, pz), 2)));
+                    if (gg < 1e-12) break; px += dir * -gz / gg * step; pz += dir * gx / gg * step;
+                }
+                if (dir < 0) part.Reverse(); o.AddRange(part);
+            }
+            return string.Join("|", o);
         }
 
         public static string RiverWalk(double x, double z, double half, double step)

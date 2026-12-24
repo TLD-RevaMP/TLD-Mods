@@ -107,6 +107,52 @@ namespace Biomes.Core
         readonly World _w;
         public Router(World w) { _w = w; }
 
+        /// Crossroads worlds: the straight lines of the links near the link a - b (ax, az, bx, bz each, itself left out).
+        /// A road stays on its own side of the middle between its line and theirs, so two planned roads never cross or
+        /// run into one another. Null: a main road alone.
+        public Func<double, double, double, double, double[]> Others;
+        /// The heading of the road that leaves the dot x, z toward fx, fz, and how many roads meet there (0: unknown).
+        public delegate int HeadingFunc(double x, double z, double fx, double fz, out double hx, out double hz);
+        public HeadingFunc Heading;
+        /// How far (m) either side of its line a link of a crossroads world is searched at most (RoadLine counts on it).
+        public const double NetMargin = 600;
+        [ThreadStatic] static double[] _others;
+        /// A crossroads world plans ~20 links per 10 km chunk and asks for every one in sight as it starts (~1900 at
+        /// once, 50 ms each on a slow machine: the start took 45 s longer, 2026-12-23). So its links are searched on a
+        /// coarser grid, a little more straight at the goal, pulled straight over the heights the grid already has, and
+        /// their profile is read every 10 m. A main road's plans stay as they are, to the bit.
+        public static double NetCell = 50, NetPull = 1.2;
+        [ThreadStatic] static double _cell;
+        [ThreadStatic] static Func<double, double, double> _gridHeight;
+        /// Land heights the searches asked for (tests: a plan's cost).
+        [ThreadStatic] public static long Heights;
+        /// Where the plans' time goes (timer ticks), and the cells searched against the cells there are.
+        public static long TSearch, TPull, TBends, TProfile, NHeights, NCells;
+        public static string Cost()
+        {
+            double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            return $"search {TSearch * ms:F0} ms ({NHeights} heights of {NCells} cells), pull {TPull * ms:F0}, bends {TBends * ms:F0}, profile {TProfile * ms:F0}";
+        }
+        [ThreadStatic] static double _oax, _oaz, _obx, _obz;
+
+        /// How far x, z is past the middle toward another link's line (m, 0 or less on its own side).
+        static double Past(double x, double z)
+        {
+            var o = _others; if (o == null) return 0;
+            double own = Math.Sqrt(Segment2(x, z, _oax, _oaz, _obx, _obz)), b = double.MaxValue;
+            for (int k = 0; k + 3 < o.Length; k += 4) b = Math.Min(b, Segment2(x, z, o[k], o[k + 1], o[k + 2], o[k + 3]));
+            return b == double.MaxValue ? -1e9 : own - Math.Sqrt(b);
+        }
+
+        public static double Segment2(double x, double z, double ax, double az, double bx, double bz)
+        {
+            double dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz;
+            double t = len2 > 0 ? ((x - ax) * dx + (z - az) * dz) / len2 : 0;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            double ex = ax + t * dx - x, ez = az + t * dz - z;
+            return ex * ex + ez * ez;
+        }
+
         /// Does this link need planning: is it in the Extreme Peaks somewhere along or near it?
         public bool Wants(double ax, double az, double bx, double bz) => Kind(ax, az, bx, bz) != 0;
 
@@ -137,7 +183,7 @@ namespace Biomes.Core
             if (forest) return 2;
             if (rough) return 3;
             if (mountPoints >= RoughMost * (n + 1) && PlanMountains > 0) return 4;
-            return PlanOther && !canyon ? 5 : PlanCanyon && canyon ? 6 : 0;
+            return PlanOther && !canyon ? 5 : canyon && (PlanCanyon || Others != null) ? 6 : 0;   // (a crossroads world: its net of short links gave the game's own line 27 m bends there)
         }
 
         /// The peaks' largest share along a link (every 250 m of its dots' line).
@@ -175,6 +221,8 @@ namespace Biomes.Core
             }
             double dx = bx - ax, dz = bz - az, len = Math.Sqrt(dx * dx + dz * dz);
             if (len < 4 * Cell) return null;
+            _cell = Others != null ? NetCell : Cell;
+            _others = Others?.Invoke(ax, az, bx, bz); _oax = ax; _oaz = az; _obx = bx; _obz = bz;
             // the headwalls of steep cols get serpentines (Serpentine); the stretches between are searched
             var walls = Headwalls(ax, az, bx, bz);
             var px = new List<double>(); var pz = new List<double>(); var tag = new List<int>();
@@ -204,15 +252,21 @@ namespace Biomes.Core
                 sx = tx; sz = tz; sy = _w.NaturalHeight(tx, tz);
                 shx = shz = 0;
             }
-            DotHeading(bx, bz, bx - ax, bz - az, out double bhx, out double bhz);
+            double bhx, bhz;
+            if (Heading != null) { DotHeading(bx, bz, ax - bx, az - bz, out bhx, out bhz); bhx = -bhx; bhz = -bhz; }   // (its way back from b, turned round)
+            else DotHeading(bx, bz, bx - ax, bz - az, out bhx, out bhz);
             if (!Stretch(sx, sz, sy, shx, shz, bx, bz, by, bhx, bhz, px, pz, tag)) return null;
+            long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
             Dump?.Invoke("leads", px, pz);
             var frozen = Fillet(px, pz, tag);
             Dump?.Invoke("fillet", px, pz);
             var plan = Resample(px, pz, frozen, out var still);
             Ease(plan, 6, still);
             plan.Hairpins = tag.FindAll(t => t == 4).Count;
+            long t3 = System.Diagnostics.Stopwatch.GetTimestamp();
             Profile(plan, ay, by);
+            System.Threading.Interlocked.Add(ref TProfile, System.Diagnostics.Stopwatch.GetTimestamp() - t3); System.Threading.Interlocked.Add(ref TBends, t3 - t2);
+            if (Heading != null) Level(plan, Heading(ax, az, bx - ax, bz - az, out _, out _) >= 3, Heading(bx, bz, ax - bx, az - bz, out _, out _) >= 3);
             double total = 0;
             for (int k = 1; k < plan.Count; k++) total += Math.Sqrt((plan.X[k] - plan.X[k - 1]) * (plan.X[k] - plan.X[k - 1]) + (plan.Z[k] - plan.Z[k - 1]) * (plan.Z[k] - plan.Z[k - 1]));
             plan.Detour = total / len - 1;
@@ -227,39 +281,59 @@ namespace Biomes.Core
             double dx = ex - sx, dz = ez - sz, len = Math.Sqrt(dx * dx + dz * dz);
             var qx = new List<double>(); var qz = new List<double>();
             qx.Add(sx); qz.Add(sz);
-            if (len >= 4 * Cell)
+            if (len >= 4 * _cell)
             {
                 double fx = dx / len, fz = dz / len, rx = fz, rz = -fx;   // along the stretch, and across it
                 // (forest and plain links: a narrow band, they wind little; the full width made a 7 km link 23 000 height
             // samples, 300-500 ms in the game, on the main thread where the game asked for it, 2026-12-15)
-            double margin = _forest ? ForestMargin : Math.Min(2600, Math.Max(1200, 0.6 * len)), pad = 4 * Cell;
-                int nu = (int)Math.Ceiling((len + 2 * pad) / Cell) + 1, nv = (int)Math.Ceiling(2 * margin / Cell) + 1;
+            double margin = _forest ? ForestMargin : Math.Min(2600, Math.Max(1200, 0.6 * len)), pad = 4 * _cell;
+                if (_others != null) margin = Math.Min(margin, NetMargin);
+                int nu = (int)Math.Ceiling((len + 2 * pad) / _cell) + 1, nv = (int)Math.Ceiling(2 * margin / _cell) + 1;
                 double u0 = -pad, v0 = -margin;
                 var H = new double[nu * nv];
-                var P = _peaks ? new double[nu * nv] : null;
-                for (int j = 0; j < nv; j++)
-                    for (int i = 0; i < nu; i++)
-                    {
-                        double u = u0 + i * Cell, v = v0 + j * Cell;
-                        H[j * nu + i] = _w.NaturalHeight(sx + fx * u + rx * v, sz + fz * u + rz * v);
-                        if (P != null) P[j * nu + i] = FloorPenalty(sx + fx * u + rx * v, sz + fz * u + rz * v);
-                    }
-                int si = (int)Math.Round(-u0 / Cell), sj = (int)Math.Round(-v0 / Cell);
-                int gi = (int)Math.Round((len - u0) / Cell), gj = sj;
-                var cells = Search(H, P, nu, nv, si, sj, gi, gj, sy, ey);
+                var P = _peaks || _others != null ? new double[nu * nv] : null;
+                // (each cell's height when the search first gets to it: most of the band it never does, and the heights
+                // are nearly all of a plan's cost)
+                for (int m = 0; m < H.Length; m++) H[m] = double.NaN;
+                void Land(int m)
+                {
+                    double u = u0 + m % nu * _cell, v = v0 + m / nu * _cell, x = sx + fx * u + rx * v, z = sz + fz * u + rz * v;
+                    H[m] = _w.NaturalHeight(x, z); Heights++;
+                    if (P == null) return;
+                    if (_peaks) P[m] = FloorPenalty(x, z);
+                    // (40 m short of the middle already: two roads side by side need their shoulders)
+                    if (_others != null) { double past = Past(x, z) + 40; if (past > 0) P[m] += Math.Min(30, past * past / 400); }
+                }
+                int si = (int)Math.Round(-u0 / _cell), sj = (int)Math.Round(-v0 / _cell);
+                int gi = (int)Math.Round((len - u0) / _cell), gj = sj;
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp(), h0 = Heights;
+                var cells = Search(H, P, Land, nu, nv, si, sj, gi, gj, sy, ey);
+                System.Threading.Interlocked.Add(ref TSearch, System.Diagnostics.Stopwatch.GetTimestamp() - t0); System.Threading.Interlocked.Add(ref NHeights, Heights - h0); System.Threading.Interlocked.Add(ref NCells, H.Length);
                 if (cells == null) return false;
+                if (_others != null)
+                    _gridHeight = (x, z) =>
+                    {
+                        double gu = ((x - sx) * fx + (z - sz) * fz - u0) / _cell, gv = ((x - sx) * rx + (z - sz) * rz - v0) / _cell;
+                        if (gu < 0 || gv < 0 || gu >= nu - 1 || gv >= nv - 1) return _w.NaturalHeight(x, z);
+                        int i0 = (int)gu, j0 = (int)gv, c0 = j0 * nu + i0; double tu = gu - i0, tv = gv - j0;
+                        if (double.IsNaN(H[c0])) Land(c0); if (double.IsNaN(H[c0 + 1])) Land(c0 + 1); if (double.IsNaN(H[c0 + nu])) Land(c0 + nu); if (double.IsNaN(H[c0 + nu + 1])) Land(c0 + nu + 1);
+                        double p = H[c0] + (H[c0 + 1] - H[c0]) * tu, q = H[c0 + nu] + (H[c0 + nu + 1] - H[c0 + nu]) * tu;
+                        return p + (q - p) * tv;
+                    };
                 for (int k = 1; k + 1 < cells.Count; k++)
                 {
-                    int c = cells[k]; double u = u0 + (c % nu) * Cell, v = v0 + (c / nu) * Cell;
+                    int c = cells[k]; double u = u0 + (c % nu) * _cell, v = v0 + (c / nu) * _cell;
                     double x = sx + fx * u + rx * v, z = sz + fz * u + rz * v;
                     // not right next to an end: its own cell rounds past it, and the road hooked back into it
-                    if ((x - sx) * (x - sx) + (z - sz) * (z - sz) < 2.25 * Cell * Cell || (x - ex) * (x - ex) + (z - ez) * (z - ez) < 2.25 * Cell * Cell) continue;
+                    if ((x - sx) * (x - sx) + (z - sz) * (z - sz) < 2.25 * _cell * _cell || (x - ex) * (x - ex) + (z - ez) * (z - ez) < 2.25 * _cell * _cell) continue;
                     qx.Add(x); qz.Add(z);
                 }
             }
             qx.Add(ex); qz.Add(ez);
             Dump?.Invoke("grid", qx, qz);
-            Pull(qx, qz);
+            long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+            try { Pull(qx, qz); } finally { _gridHeight = null; }
+            System.Threading.Interlocked.Add(ref TPull, System.Diagnostics.Stopwatch.GetTimestamp() - t1);
             Dump?.Invoke("pulled", qx, qz);
             var qt = new List<int>(); for (int k = 0; k < qx.Count; k++) qt.Add(0);
             qt[0] = 1; qt[qt.Count - 1] = 1;
@@ -512,6 +586,7 @@ namespace Biomes.Core
         bool DotHeading(double x, double z, double fx, double fz, out double hx, out double hz)
         {
             hx = hz = 0;
+            if (Heading != null) return Heading(x, z, fx, fz, out hx, out hz) > 0;
             var line = _w.Forms.DotLine;
             if (line == null) return false;
             var (x1, _) = line(z - 150); var (x2, _) = line(z + 150);
@@ -534,15 +609,16 @@ namespace Biomes.Core
         /// A* over the grid: the cells of the cheapest way from the start to the goal, or null. (A version that kept the
         /// heading, to bend gradually, spiralled up to cols in loops that cross themselves, 2026-12-14: the corners are
         /// made into curves afterwards instead, Fillet.)
-        static List<int> Search(double[] H, double[] P, int nu, int nv, int si, int sj, int gi, int gj, double ay, double by)
+        static List<int> Search(double[] H, double[] P, Action<int> land, int nu, int nv, int si, int sj, int gi, int gj, double ay, double by)
         {
             int n = nu * nv, start = sj * nu + si, goal = gj * nu + gi;
             var g = new double[n]; var from = new int[n]; var closed = new bool[n]; var walked = new double[n];
             for (int k = 0; k < n; k++) { g[k] = double.MaxValue; from[k] = -1; }
-            g[start] = 0;
+            g[start] = 0; land(start);
             var heap = new Heap();
             heap.Push(start, 0);
-            double Hx(int c) { int i = c % nu, j = c / nu; double a = (i - gi) * Cell, b = (j - gj) * Cell; return Math.Sqrt(a * a + b * b); }
+            double Hx(int c) { int i = c % nu, j = c / nu; double a = (i - gi) * _cell, b = (j - gj) * _cell; return Math.Sqrt(a * a + b * b); }
+            double pull = _others != null ? NetPull : 1;
             while (heap.Count > 0)
             {
                 int c = heap.Pop();
@@ -556,7 +632,8 @@ namespace Biomes.Core
                     if (ni < 0 || nj < 0 || ni >= nu || nj >= nv) continue;
                     int m = nj * nu + ni;
                     if (closed[m]) continue;
-                    double len = Math.Sqrt(DI[d] * DI[d] + DJ[d] * DJ[d]) * Cell;
+                    if (double.IsNaN(H[m])) land(m);
+                    double len = Math.Sqrt(DI[d] * DI[d] + DJ[d] * DJ[d]) * _cell;
                     double dh = Math.Abs(H[m] - H[c]), grade = dh / len;
                     double cost = len + _climbCost * dh;
                     if (P != null) cost += len * P[m];
@@ -570,7 +647,7 @@ namespace Biomes.Core
                     double off = lo > hi ? lo - hi + Math.Abs(H[m] - (lo + hi) / 2) : Math.Max(0, Math.Max(lo - H[m], H[m] - hi));
                     if (off > 4) cost += len * ((off - 4) / BandSoft) * ((off - 4) / BandSoft);
                     double ng = g[c] + cost;
-                    if (ng < g[m]) { g[m] = ng; from[m] = c; walked[m] = wk; heap.Push(m, ng + Hx(m)); }
+                    if (ng < g[m]) { g[m] = ng; from[m] = c; walked[m] = wk; heap.Push(m, ng + pull * Hx(m)); }
                 }
             }
             if (from[goal] < 0 && goal != start) return null;
@@ -614,10 +691,12 @@ namespace Biomes.Core
             return Math.Acos(Math.Max(-1, Math.Min(1, c))) <= PullTurn;
         }
 
+        double LandAt(double x, double z) => _gridHeight != null ? _gridHeight(x, z) : _w.NaturalHeight(x, z);
+
         bool Straight(double x0, double z0, double x1, double z1)
         {
             double l = Math.Sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0));
-            double h0 = _w.NaturalHeight(x0, z0), h1 = _w.NaturalHeight(x1, z1);
+            double h0 = LandAt(x0, z0), h1 = LandAt(x1, z1);
             if (Math.Abs(h1 - h0) / l > Mg * 0.95) return false;
             int n = Math.Max(2, (int)(l / 25));
             // (nor back across the valley floor's middle the search kept away from)
@@ -628,8 +707,9 @@ namespace Biomes.Core
             }
             for (int k = 1; k < n; k++)
             {
-                double t = (double)k / n, h = _w.NaturalHeight(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t);
+                double t = (double)k / n, h = LandAt(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t);
                 if (Math.Abs(h - (h0 + (h1 - h0) * t)) > MaxCut) return false;
+                if (_others != null && Past(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t) > 0) return false;
             }
             return true;
         }
@@ -806,13 +886,32 @@ namespace Biomes.Core
             }
         }
 
+        /// Where three or more roads meet, each comes in level: the first LevelFlat m at the dot's height, its own height
+        /// again by LevelOut (else a road climbing through a junction stood over the side of the one joining it).
+        public const double LevelFlat = 12, LevelOut = 110;
+        static void Level(RoadPlan p, bool atA, bool atB)
+        {
+            int n = p.Count; double ya = p.Y[0], yb = p.Y[n - 1];
+            for (int k = 0; k < n; k++)
+            {
+                double da = k * Step, db = (n - 1 - k) * Step;
+                if (atA && da < LevelOut) p.Y[k] = ya + (p.Y[k] - ya) * Noise.SmoothStep(LevelFlat, LevelOut, da);
+                if (atB && db < LevelOut) p.Y[k] = yb + (p.Y[k] - yb) * Noise.SmoothStep(LevelFlat, LevelOut, db);
+            }
+            double worst = 0, climb = 0; for (int k = 1; k < n; k++) { double d = Math.Abs(p.Y[k] - p.Y[k - 1]); worst = Math.Max(worst, d / Step); climb += d; }
+            p.MaxGrade = worst; p.Climb = climb;
+        }
+
         /// The road's height along the plan: the land averaged over ~80 m, held between the two dots' heights and to
         /// MaxGrade between neighbours (forward and back).
         void Profile(RoadPlan plan, double ay, double by)
         {
             int n = plan.Count;
             var h = new double[n];
-            for (int k = 0; k < n; k++) h[k] = _w.CorridorHeight(plan.X[k], plan.Z[k]);   // (the land as the game makes it under the road)
+            // (the land as the game makes it under the road)
+            int every = _others != null ? 2 : 1;
+            for (int k = 0; k < n; k++) if (k % every == 0 || k == n - 1) h[k] = _w.CorridorHeight(plan.X[k], plan.Z[k]);
+            if (every == 2) for (int k = 1; k < n - 1; k += 2) h[k] = (h[k - 1] + h[k + 1]) / 2;
             var s = new double[n];
             int w = (int)Math.Round((_smooth > 0 ? _smooth : 40) / Step);
             for (int k = 0; k < n; k++)

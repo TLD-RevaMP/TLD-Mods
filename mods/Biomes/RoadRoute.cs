@@ -16,7 +16,7 @@ namespace Biomes
     /// Path starts as the game's own line (its PointOnRoad), so a world looks as before until a route is planned; a
     /// test switch puts a pair of hairpins on one link (TestHairpin).
     ///
-    /// Main road only (Biomes); the crossroads layout keeps the game's builder for now. The same in every game of a
+    /// The main road (Biomes) and, in crossroads worlds made since 2026-12-23, every road (RoadNet). The same in every game of a
     /// session: Path depends only on the world's seed and the link's dots.
     public static class RoadRoute
     {
@@ -29,7 +29,7 @@ namespace Biomes
 
         /// Does Biomes lay this link's road? Main road links of a Biomes main-road-only world.
         public static bool Ours(roadGenScript.roadClass road) =>
-            On && road != null && WorldChoice.Active && !Landscape.Crossroads && road.roadType == roadGenScript.roadTypeEmu.mainRoad;
+            On && road != null && WorldChoice.Active && (RoadNet.On || !Landscape.Crossroads && road.roadType == roadGenScript.roadTypeEmu.mainRoad);
 
         /// The link's path as x, z pairs about every SampleM, from its first dot to its second (exactly both ends).
         static readonly ConcurrentDictionary<(long, long, long, long), Core.RoadPlan> _plans = new ConcurrentDictionary<(long, long, long, long), Core.RoadPlan>();
@@ -46,7 +46,8 @@ namespace Biomes
         public static Core.RoadPlan PlanFor(Vector3d a, Vector3d b)
         {
             var w = Landscape.World;
-            if (!On || w == null || Landscape.Crossroads || !Core.Router.On) return null;
+            if (!On || w == null || RoadNet.OldCross || !Core.Router.On) return null;
+            if (RoadNet.On) return CrossPlan(w, a, b);
             var key = ((long)Math.Round(a.x * 10), (long)Math.Round(a.z * 10), (long)Math.Round(b.x * 10), (long)Math.Round(b.z * 10));
             if (_plans.TryGetValue(key, out var p)) return p == NoPlan ? null : p;
             if (Trace) Plugin.Log.LogInfo($"route: planning {a.x:F0},{a.z:F0} -> {b.x:F0},{b.z:F0} on thread {System.Threading.Thread.CurrentThread.ManagedThreadId}");
@@ -74,6 +75,34 @@ namespace Biomes
             if (System.Threading.Thread.CurrentThread.ManagedThreadId == 1) { MainPlans++; MainMs += t0.ElapsedMilliseconds; }
             return p == NoPlan ? null : p;
         }
+
+        /// A crossroads link's plan: made from its lower end (by x, then z) whichever way it is asked, so the game's link and
+        /// Biomes' copy of it always agree. No warm-up of its own (a chunk has ~20 links, and the land asks for them all).
+        static Core.RoadPlan CrossPlan(Core.World w, Vector3d a, Vector3d b)
+        {
+            bool turn = a.x > b.x || a.x == b.x && a.z > b.z;
+            if (turn) (a, b) = (b, a);
+            var key = ((long)Math.Round(a.x * 10), (long)Math.Round(a.z * 10), (long)Math.Round(b.x * 10), (long)Math.Round(b.z * 10));
+            if (!_plans.TryGetValue(key, out var p))
+            {
+                bool was = RoadNet.Planning; RoadNet.Planning = true; var t0 = System.Diagnostics.Stopwatch.StartNew();
+                try
+                {
+                    double ya = RoadNet.DotHeight(w, a.x, a.z), yb = RoadNet.DotHeight(w, b.x, b.z); System.Threading.Interlocked.Add(ref CrossDotMs, t0.ElapsedMilliseconds);
+                    p = w.Routes.Plan(a.x, a.z, ya, b.x, b.z, yb) ?? NoPlan;
+                }
+                finally { RoadNet.Planning = was; }
+                if (!ReferenceEquals(Landscape.World, w)) return p == NoPlan ? null : p;
+                if (_plans.Count > 40000) _plans.Clear();
+                if (_plans.TryAdd(key, p)) { if (p == NoPlan) System.Threading.Interlocked.Increment(ref Unplanned); else System.Threading.Interlocked.Increment(ref Planned); System.Threading.Interlocked.Add(ref CrossPlanMs, t0.ElapsedMilliseconds); }
+            }
+            if (p == NoPlan) return null;
+            if (!turn) return p;
+            var r = new Core.RoadPlan { X = (double[])p.X.Clone(), Z = (double[])p.Z.Clone(), Y = (double[])p.Y.Clone(), Detour = p.Detour, MaxGrade = p.MaxGrade, Climb = p.Climb, Hairpins = p.Hairpins };
+            Array.Reverse(r.X); Array.Reverse(r.Z); Array.Reverse(r.Y);
+            return r;
+        }
+        public static long CrossPlanMs, CrossDotMs;
 
         /// The game makes the road of every chunk within chunkDist of the player when it comes in reach, on the main thread:
         /// cold, a link took up to 580 ms (2026-12-15). One chunk beyond its reach (north and south) is made ahead on a
@@ -148,6 +177,20 @@ namespace Biomes
             _warmDone = new ConcurrentDictionary<(long, long, long, long), byte>();
         public static long LinkAsks, LinkNotReady;
 
+        /// TerrainSource.LinkCourse (TLD Revamp API 11): the course of the link from dot a to dot b where Biomes plans it,
+        /// x, z every 10 m (null: the game's own), for maps and road signs. Worker threads.
+        public static double[] LinkCourse(double ax, double az, double bx, double bz)
+        {
+            if (!WorldChoice.Active) return null;
+            bool was = _warming; _warming = true;   // (a map looks far ahead: its plans warm nothing)
+            Core.RoadPlan plan;
+            try { plan = PlanFor(new Vector3d(ax, 0, az), new Vector3d(bx, 0, bz)); } finally { _warming = was; }
+            if (plan == null) return null;
+            var xz = new List<double>(); var y = new List<double>();
+            ResamplePlan(plan, 10, xz, y);
+            return xz.ToArray();
+        }
+
         /// TerrainSource.LinkReady (TLD Revamp API 10): can the link from dot a to dot b be laid now without a cold stall?
         /// Laying it (Build -> Lay) asks a ford dip at every bone, and cold that builds the river grids and the road
         /// tables under them: 0.2-0.6 s on the main thread for a link 40-80 km off (2026-12-20, TLD Revamp's PureRoads
@@ -158,7 +201,7 @@ namespace Biomes
         public static bool LinkReady(double ax, double az, double bx, double bz)
         {
             var w = Landscape.World;
-            if (!On || !WarmAhead || w == null || Landscape.Crossroads || !Core.Router.On || !WorldChoice.Active) return true;
+            if (!On || !WarmAhead || w == null || RoadNet.OldCross || !Core.Router.On || !WorldChoice.Active) return true;
             System.Threading.Interlocked.Increment(ref LinkAsks);
             var key = ((long)Math.Round(ax * 10), (long)Math.Round(az * 10), (long)Math.Round(bx * 10), (long)Math.Round(bz * 10));
             if (_warmDone.ContainsKey(key)) return true;
@@ -260,13 +303,20 @@ namespace Biomes
         public static List<double> Path(roadGenScript s, roadGenScript.roadClass road)
         {
             Vector3d a = s.chunks[road.chunk1].dots[road.id1].pos, b = s.chunks[road.chunk2].dots[road.id2].pos;
-            var plan = road.roadType == roadGenScript.roadTypeEmu.mainRoad ? PlanFor(a, b) : null;
+            var plan = RoadNet.On || road.roadType == roadGenScript.roadTypeEmu.mainRoad ? PlanFor(a, b) : null;
             if (plan != null)
             {
                 var pl = new List<double>(plan.Count * 2);
                 for (int i = 0; i < plan.Count; i++) { pl.Add(plan.X[i]); pl.Add(plan.Z[i]); }
                 return pl;
             }
+            return GamePath(s, road);
+        }
+
+        /// The game's own line of a link, every SampleM.
+        public static List<double> GamePath(roadGenScript s, roadGenScript.roadClass road)
+        {
+            Vector3d a = s.chunks[road.chunk1].dots[road.id1].pos, b = s.chunks[road.chunk2].dots[road.id2].pos;
             double len = Math.Sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
             int n = Math.Max(2, (int)Math.Ceiling(len / SampleM));
             var p = new List<double>((n + 1) * 2);
@@ -479,7 +529,7 @@ namespace Biomes
             var chunk = s.chunks[road.selfChunk];
             // the link's kind of road (Core.RoadKinds, by its northern dot: a stretch changes at a dot, as a real road
             // changes at a junction); only the pieces' look: the link stays the game's main road
-            var look = LookOf(Math.Max(a.z, b.z));
+            var look = RoadNet.On ? road.roadType : LookOf(Math.Max(a.z, b.z));   // (crossroads: the road's own kind)
             Terrain = s.terrainSettings;
             roadGenScript.roadElementClass el = null;
             void NewElement(Vector3d at)

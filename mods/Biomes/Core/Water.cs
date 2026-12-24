@@ -45,16 +45,27 @@ namespace Biomes.Core
         ///    presence noise, swamps, hills, the grade at the road or a fading end there (breaks per 100 km of river
         ///    86 / 9.3 / 14 -> 4.9 / 7.1 / 8.9 on seeds 12345 / 777 / 98765).
         ///  - Network: option A (RiverNet): continuous by construction, fewer rivers, straight by the road.
-        public enum RiverStyles { Classic, Repaired, Network }
+        ///  - Long: Repaired's rivers going on over steeper land and through the badlands (2026-12-23, "you
+        ///    cannot look into the far and see rivers": the steep rule cut a river every ~5 km, and it stopped at those lands'
+        ///    borders; the middle piece 4.9 -> 15+ km on seed 12345). They still end at mountains, mesas, canyon land
+        ///    (it has rivers of its own), dunes and salt flats.
+        public enum RiverStyles { Classic, Repaired, Network, Long }
+
+        /// Long's steepest land.
+        public static double LongFull = 0.14, LongDry = 0.22;
+        /// Long has no pools (TerraceStep 0): its water goes down smoothly with the land. In pools it was a staircase, seen
+        /// close by (playtest 2026-12-24: "more like terrain but water"): slopes to 28 % at each step, now to 18 at the worst
+        /// place and 1 % at most. (LongDrop: a pool's share that is its drop, were they on.)
+        public static double LongDrop = 0.5;
 
         /// The switches of a river style (statics: before the world is made).
         public static void Use(RiverStyles s)
         {
-            bool b = s == RiverStyles.Repaired;
+            bool b = s == RiverStyles.Repaired || s == RiverStyles.Long, l = s == RiverStyles.Long;
             Kind = s == RiverStyles.Network ? RiverKinds.Network : RiverKinds.Classic;
             PresentLo = b ? -0.6 : -0.15; PresentHi = b ? -0.4 : 0.1;
-            RiversInSwamps = b; RiversInDryLand = false; NoHillRivers = !b; TiltFade = b;
-            GradeFull = b ? 0.025 : 0.04; GradeDry = b ? 0.035 : 0.06;
+            RiversInSwamps = b; RiversInDryLand = false; RiversInBadlands = l; SlopeFull = l ? LongFull : 0.06; SlopeDry = l ? LongDry : 0.10; NoHillRivers = !b; TiltFade = b;
+            GradeFull = l ? 0.10 : b ? 0.025 : 0.04; GradeDry = l ? 0.16 : b ? 0.035 : 0.06; StepsByRoad = l; TerraceDrop = l ? LongDrop : 0.2; TerraceStep = l ? 0 : 1.2;
             FaintRoad = b ? 0.3 : Wet;
         }
         RiverNet _net;
@@ -84,19 +95,28 @@ namespace Biomes.Core
                 int m = _block + 1;
                 if (!_blocks.TryGetValue(key, out var g))
                 {
+                    // (a corner is worked out when a point in one of its cells is first asked for: an intersection asks for
+                    // one height, and working out the block's other 285 corners took half its road's planning, 2026-12-23)
                     g = new float[m * m];
-                    for (int j = 0; j < m; j++)
-                        for (int i = 0; i < m; i++)
-                            g[j * m + i] = (float)_f(bx * size + i * _cell, bz * size + j * _cell);
+                    for (int k = 0; k < g.Length; k++) g[k] = float.NaN;
                     if (_blocks.Count > 20000) _blocks.Clear();
-                    _blocks[key] = g;
+                    g = _blocks.GetOrAdd(key, g);
                 }
                 double fx = (x - bx * size) / _cell, fz = (z - bz * size) / _cell;
                 int ix = Math.Min(_block - 1, (int)fx), iz = Math.Min(_block - 1, (int)fz);
                 double tx = fx - ix, tz = fz - iz;
-                double a = g[iz * m + ix] + (g[iz * m + ix + 1] - g[iz * m + ix]) * tx;
-                double b = g[(iz + 1) * m + ix] + (g[(iz + 1) * m + ix + 1] - g[(iz + 1) * m + ix]) * tx;
+                float c00 = Corner(g, m, ix, iz, bx, bz), c10 = Corner(g, m, ix + 1, iz, bx, bz), c01 = Corner(g, m, ix, iz + 1, bx, bz), c11 = Corner(g, m, ix + 1, iz + 1, bx, bz);
+                double a = c00 + (c10 - c00) * tx;
+                double b = c01 + (c11 - c01) * tx;
                 return a + (b - a) * tz;
+            }
+
+            float Corner(float[] g, int m, int i, int j, long bx, long bz)
+            {
+                float v = g[j * m + i];
+                if (!float.IsNaN(v)) return v;
+                double size = _cell * _block;
+                return g[j * m + i] = (float)_f(bx * size + i * _cell, bz * size + j * _cell);   // (two threads at once: the same number)
             }
         }
 
@@ -131,16 +151,16 @@ namespace Biomes.Core
         // ------------------------------------------------------------------ rivers
 
         /// How much river the land allows here, 0..1: rivers run through the gentle, not-dry biomes.
-        public double RiverRoom(BiomeWeights w) => Room(w, RiversInSwamps, RiversInDryLand, NoHillRivers);
+        public double RiverRoom(BiomeWeights w) => Room(w, RiversInSwamps, RiversInDryLand, NoHillRivers, RiversInBadlands);
 
         /// The same for creeks and lakes, which keep the rivers' first rules (no swamps, no dry land, none in the hills).
         public double StillRoom(BiomeWeights w) => Room(w, false, false, true);
 
-        static double Room(BiomeWeights w, bool inSwamps, bool inDryLand, bool noHills)
+        static double Room(BiomeWeights w, bool inSwamps, bool inDryLand, bool noHills, bool inBadlands = false)
         {
             double no = w.Of(Biome.Dunes) + w.Of(Biome.SaltFlat) + w.Of(Biome.Mesas) + w.Of(Biome.Mountains) + w.Of(Biome.ExtremePeaks);
             if (!inSwamps) no += w.Of(Biome.Swamp);
-            if (!inDryLand) no += w.Of(Biome.Badlands) + w.Of(Biome.CanyonLand);
+            if (!inDryLand) no += (inBadlands ? 0 : w.Of(Biome.Badlands)) + w.Of(Biome.CanyonLand);
             // nor in the game's own hills, steeper than a river's pools can step down (Terrace): there they ran in pieces,
             // and their bridges cut rocky gorges into the hills (the 2026-12-19 river audit, seed 777 at 63 and 242 km)
             if (noHills) no += 0.5 * w.Of(Biome.Hills);
@@ -162,6 +182,8 @@ namespace Biomes.Core
         public static double PresentLo = -0.15, PresentHi = 0.1;
         /// Rivers go on through swamps, and through the badlands and canyon land (off: they fade out there).
         public static bool RiversInSwamps = false, RiversInDryLand = false;
+        /// The badlands alone (style Long). The canyon land keeps its own river: a second one there met it 6 m higher or lower.
+        public static bool RiversInBadlands = false;
         const double FarNoise = 0.06;
         /// A swamp's pools: patches of a pool noise well inside the swamp (not near the road), each with its water a
         /// little under the land averaged over 120 m, carved like small lakes: below the level where the patch is
@@ -425,13 +447,13 @@ namespace Biomes.Core
         {
             River(x, z, _w.Regions.Weights(x, z), out double d, out double hw, out _, out double st, out double cx, out double cz);
             if (Kind == RiverKinds.Network) return st > 0 && d < hw ? Net.BaseNear(cx, cz) : double.NaN;
-            return st > 0 && d < hw ? RiverBase(cx, cz) : double.NaN;
+            return st > 0 && d < hw ? (StepsByRoad ? LakeHeld(cx, cz, SteppedBase(cx, cz, 0)) : RiverBase(cx, cz)) : double.NaN;
         }
 
         public bool InDrop(double x, double z, double margin)
         {
             if (TerraceStep <= 0) return false;
-            double q = RiverBase(x, z) / TerraceStep, f = q - Math.Floor(q);
+            double q = (StepsByRoad ? SteppedBase(x, z, 0) : RiverBase(x, z)) / TerraceStep, f = q - Math.Floor(q);
             return f > 1 - TerraceDrop - margin / TerraceStep || f < margin / TerraceStep;
         }
 
@@ -466,6 +488,7 @@ namespace Biomes.Core
             double wx = x + 1500 * Noise.Fbm(x, z, 9000, 3, S(3));
             double wz = z + 1500 * Noise.Fbm(z, x, 9000, 3, S(4));
             double n = Noise.Fbm(wx, wz, 16000, 3, S(5));
+            var jn = _w.Junctions; if (jn != null && !_bare) n += jn.River(x, z);
             _lOwner = this; _lx = x; _lz = z; _ln = n;
             return n;
         }
@@ -492,6 +515,8 @@ namespace Biomes.Core
             if (st <= 0) return 0;
             _w.Forms.MainCanyon(x, z, roadDist, out double t, out double depth);
             if (t > 0.25) return 0;
+            // (beside a junction the canyon's floor climbs to it: the river ends well before)
+            if (_w.Junctions != null) { st *= Noise.SmoothStep(0.9, 1, _w.Junctions.Canyon(x, z)); if (st <= 0) return 0; }
             tc = t / CanyonChannel;
             level = CanyonFloor(x, z, w, roadDist) - CanyonDrop;
             // the floor's slope, each point with its own biome weights (the canyon's strength falls off at its edge)
@@ -583,8 +608,15 @@ namespace Biomes.Core
         {
             double wx = x + 500 * Noise.Fbm(x, z, 3000, 3, S(33));
             double wz = z + 500 * Noise.Fbm(z, x, 3000, 3, S(34));
-            return Noise.Fbm(wx, wz, 7000, 3, S(35));
+            double n = Noise.Fbm(wx, wz, 7000, 3, S(35));
+            var jn = _w.Junctions; if (jn != null && !_bare) n += jn.Creek(x, z);
+            return n;
         }
+
+        /// The lines without the junctions' push: what Junctions measures the push from.
+        [ThreadStatic] static bool _bare;
+        public double BareRiverLine(double x, double z) { bool was = _bare; _bare = true; _lOwner = null; try { return Line(x, z); } finally { _bare = was; _lOwner = null; } }
+        public double BareCreekLine(double x, double z) { bool was = _bare; _bare = true; try { return CreekLine(x, z); } finally { _bare = was; } }
 
         /// A creek's level before the road: a little under the land around it.
         /// The slope (rise per metre) of f at x/z, over 2r.
@@ -920,6 +952,7 @@ namespace Biomes.Core
                 Net.Nearest(x, z, 60, out _, out _, out _, out _, out _, out double nb);
                 bank = TerraceBank(nb); return Terrace(nb);
             }
+            if (StepsByRoad) { double raw = LakeHeld(x, z, SteppedBase(x, z, roadDist)); bank = TerraceBank(raw); return Terrace(raw); }
             double b = RiverBase(x, z);
             double level = Terrace(b);
             bank = TerraceBank(b);
@@ -935,6 +968,42 @@ namespace Biomes.Core
                     level = held;
                 }
             }
+            return level;
+        }
+
+        /// Style Long: a river held down by the road (RiverLevel) goes down to it in pools and small rapids too. Before, its
+        /// level there was one tilted sheet, and where that tilted over 2.5 % the river was left out: gaps beside sloping
+        /// roads, seen from the air (2026-12-23).
+        public static bool StepsByRoad = false;
+        double SteppedBase(double x, double z, double roadDist)
+        {
+            double b = RiverBase(x, z);
+            if (roadDist >= RoadReach + 2 * MaxHalfWidth) return b;
+            double rd = _w.RoadDistance(x, z);
+            if (rd >= RoadReach) return b;
+            double under = _w.RiverRoom != null ? _w.RiverRoom(x, z) : double.NaN;
+            if (double.IsNaN(under)) under = RoadNearest(x, z, rd, out _) - RoadRoom + RoadRamp * Math.Max(0, rd - 40);
+            return Noise.Lerp(Math.Min(b, under), b, Noise.SmoothStep(RoadReach - 500, RoadReach, rd));
+        }
+
+        /// Style Long: a river comes to a lake at the lake's own level, on a ramp of LakeRamp per metre from LakeReach m off its
+        /// shore. Before, each kept its own level up to the shore, and where the lake lay lower the river's water ended in a
+        /// wall over it (40 m at one lake, seed -1992048220, 2026-12-24). Raised at most LakeRaise m (its banks are the land).
+        public const double LakeRamp = 0.05, LakeReach = 1600, LakeRaise = 2.5;
+        double LakeHeld(double x, double z, double level)
+        {
+            int ci = (int)Math.Floor(x / LakeCell), cj = (int)Math.Floor(z / LakeCell);
+            for (int i = ci - 1; i <= ci + 1; i++)
+                for (int j = cj - 1; j <= cj + 1; j++)
+                {
+                    var l = LakeOf(i, j); if (!l.Exists) continue;
+                    double dx = x - l.X, dz = z - l.Z, d = Math.Sqrt(dx * dx + dz * dz);
+                    if (d > l.Radius * 1.3 + LakeReach) continue;
+                    d = Math.Max(0, d - l.Radius * (1 + 0.22 * Noise.Fbm(x, z, l.Radius * 0.9, 2, S(11))));   // (from its shore, as LakeAt has it)
+                    if (d >= LakeReach) continue;
+                    double held = Math.Max(Math.Min(level, l.Level + LakeRamp * d), Math.Min(level + LakeRaise, l.Level - LakeRamp * d));
+                    level = Noise.Lerp(held, level, Noise.SmoothStep(LakeReach - 400, LakeReach, d));
+                }
             return level;
         }
 
@@ -958,6 +1027,9 @@ namespace Biomes.Core
         }
 
         public double Level(double x, double z) => Level(x, z, _w.Regions.Weights(x, z), _w.RoadDistance(x, z));
+
+        /// While set on a thread, its Level leaves out creeks and fords (the far water: 5-10 m wide, a dot here and there).
+        [ThreadStatic] public static bool NoCreeks;
 
         public double Level(double x, double z, BiomeWeights w, double roadDist)
         {
@@ -987,6 +1059,7 @@ namespace Biomes.Core
                 double cbottom = Noise.Lerp(_w.Uncarved(x, z, w), clevel - CanyonDepth * (1 - ctc * ctc), Noise.SmoothStep(0.02, Wet, cst));
                 if (cbottom < clevel - 0.02) return clevel;
             }
+            if (NoCreeks) return double.NaN;
             Creek(x, z, w, out double kd, out double khw, out double kdep, out double kst, out double kcx, out double kcz);
             if (kst > faint && kd < khw)
             {
@@ -1003,6 +1076,53 @@ namespace Biomes.Core
             }
             return double.NaN;
         }
+
+        /// How far (m) past the water's edge Sheet goes on.
+        public const double SheetOut = 12;
+
+        /// The water's surface at x/z, going on under its banks to SheetOut m past its edge (NaN beyond): what is drawn, so
+        /// the ground itself cuts the shore and no gap is left between the two. The level (Level) wherever there is water.
+        public double Sheet(double x, double z)
+        {
+            if (!On) return double.NaN;
+            var w = _w.Regions.Weights(x, z); double rd = _w.RoadDistance(x, z), l = Level(x, z, w, rd);
+            if (!double.IsNaN(l)) return l;
+            if (SwampPool(x, z, w, rd, out double pl) > 0.25) return pl;
+            var lake = LakeAt(x, z, out double s);
+            if (lake != null && (s - 1) * lake.Radius < SheetOut) return lake.Level;
+            River(x, z, w, out double dist, out double hw, out _, out double st, out double cx, out double cz);
+            if (st > 0.02 && dist < hw + SheetOut) return RiverLevel(cx, cz, rd);
+            if (CanyonRiver(x, z, w, rd, out double tc, out double cl) > 0.02 && tc < 1.5) return cl;
+            if (NoCreeks) return double.NaN;
+            Creek(x, z, w, out double kd, out double khw, out _, out double kst, out double kx, out double kz);
+            return kst > 0.02 && kd < khw + SheetOut ? CreekLevel(kx, kz, rd) : double.NaN;
+        }
+
+        /// Quick and never wrong the other way: false only where no river, lake, pool or canyon river has water within reach
+        /// m of x/z (reach up to ~150 m; creeks aside). The far water asks it for a block before each of its points.
+        public bool AnyNear(double x, double z, double reach)
+        {
+            if (!On) return false;
+            if (Kind == RiverKinds.Network) return true;   // (a net of its own: no quick answer)
+            // (the line's noise changes by under 3e-4 a metre (RiverUncached), so this far from 0 no river's water is in reach;
+            // at intersections, whose rivers are led round them, the wider rule)
+            if (Math.Abs(Line(x, z)) <= (_w.Junctions != null ? FarNoise : Math.Min(FarNoise, 3.3e-4 * (MaxHalfWidth + 20 + reach)))) return true;
+            int ci = (int)Math.Floor(x / LakeCell), cj = (int)Math.Floor(z / LakeCell);
+            for (int i = ci - 1; i <= ci + 1; i++)
+                for (int j = cj - 1; j <= cj + 1; j++)
+                {
+                    var l = LakeOf(i, j); if (!l.Exists) continue;
+                    double dx = x - l.X, dz = z - l.Z, r = l.Radius * 1.35 + reach;
+                    if (dx * dx + dz * dz < r * r) return true;
+                }
+            foreach (var (ox, oz) in Around)
+            {
+                var w = _w.Regions.Weights(x + ox * reach, z + oz * reach);
+                if (w.Of(Biome.Swamp) > 0.4 || w.Of(Biome.CanyonLand) > 0.6) return true;
+            }
+            return false;
+        }
+        static readonly (double, double)[] Around = { (0, 0), (0.7, 0.7), (-0.7, 0.7), (0.7, -0.7), (-0.7, -0.7) };
 
         /// The water's flow here (m/s, east and north): along a river's or a creek's middle line, toward its lower end,
         /// fastest in the middle; still in lakes and pools (milestone 4: floating things drift downstream).

@@ -31,26 +31,31 @@ worlds then load as the game's own terrain.
       keeping its distance from a canyon running beside it; **Ramp**: it goes down into the canyons it crosses, made
       shallower and wider there; **Floor**: down to the canyon floors (older worlds).
   - **Graphics:** Preset (Low, Medium, High, Ultra, Custom).
+    - **GPU trees** (on by default): near trees drawn by the graphics card in batches, much less work for the processor. Full
+      models then stand to about a third of the full model distance (120 m at most); beyond, each tree is a picture
+      of the side you are on, taken from eight sides as the world starts.
   - **Trees:** Density (Sparse to Very dense), Draw distance, Full model distance (the one that matters most on a slow
     processor), Fade, Far pictures, Shadows, Forest grass (the game's own grass under leafy forests).
-    - **GPU trees** (experimental, off by default): near trees drawn by the graphics card in batches, much less work for
-      the processor; **Shadow distance** limits how far they cast shadows; **Picture shadows** (off by default): trees
+    - With GPU trees, **Shadow distance** limits how far they cast shadows; **Picture shadows** (off by default): trees
       past 30 m cast their shadow from a flat picture, a few % faster on slow graphics cards, shadows under far trees
       slightly lighter.
     - **Far billboards:** far trees as one picture each that turns to face you.
     - **Biomes shaders:** leaves and far trees in Biomes' own shader (after a restart).
   - **Water:** Draw distance (lower it on a weak PC), **Far distance** (rivers and lakes still shown, coarser, out to
-    3 km from a height; 0 turns it off), Waves.
+    11 km from a height; 0 turns it off), Waves.
   - **Weather:** Swamp mist.
 
   Graphics, Trees, Water and Weather are each player's own: a sparser forest keeps a part of the same trees, so in
   multiplayer trees stand in the same places for everyone.
 - **Weather:** the game's own weather follows the biomes: sandstorms and the desert sky over the dry ones, snow over
   the snowy ones; swamps have a pale mist, thickest at dawn and at night.
-- **Multiplayer:** a joiner gets the host's Biomes world before it loads; every player needs Biomes. The World settings
-  must match the host's (a joiner whose Roads or Canyon roads differ is told to set them and join again).
-- **Water:** rivers wind through the green land and cross the road under bridges; lakes lie away from the road;
-  swamps have many shallow pools. Swim with the movement keys (jump: up, crouch: down); under water a breath bar
+- **Multiplayer:** a joiner gets the host's Biomes world before it loads, made with the host's rivers, roads and canyon
+  roads whatever their own settings say; every player needs Biomes.
+- **Water:** long rivers wind through the green land and the badlands and cross the road under bridges, and from a hill
+  you can follow them into the distance (worlds made before keep their shorter rivers); lakes lie away from the road;
+  swamps have many shallow pools. Rivers run down with the land, with ripples that drift downstream and white water
+  where it is steep. In the snowy landscapes they are frozen: you can walk and drive on the ice, and there is water
+  under it. Swim with the movement keys (jump: up, crouch: down); under water a breath bar
   runs down, and out of breath you drown.
 - **Floating:** cars float for a while, fill and sink (a flooded engine stalls and will not start under water); light
   items float, heavy ones sink; rivers carry floating things downstream. Creeks cross the road at fords you drive
@@ -71,7 +76,7 @@ worlds then load as the game's own terrain.
   (built by `Tools/packart.py`; see `CREDITS.md`).
 - `FarForest.cs`, `Impostors.cs`: trees beyond the full model distance as patches of picture cards (frame rate).
 - `Core/Water.cs`: rivers, lakes and swamp pools: where water stands, its level, how the land is carved for it.
-- `WaterSurfaces.cs`: the water drawn in the game's own water shader; `Swimming.cs`: swimming, breath, the view
+- `WaterSurfaces.cs`: the water's surface (its look: `Shaders/BiomesRiver.shader`); `Swimming.cs`: swimming, breath, the view
   under water.
 - `Bridges.cs`: pillar bridges where the road crosses a canyon or a river.
 - `RoadRoute.cs`, `Core/Router.cs`: the planned main road (links routed over the land, grade-held profiles).

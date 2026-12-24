@@ -195,8 +195,8 @@ namespace Biomes
                 if (_shadow != null) UnityEngine.Object.Destroy(_shadow.gameObject);
                 _shadow = null;
                 _chunks.Clear(); _mainDots.Clear();
-                _paths.Clear(); _cross.Clear(); _fields.Clear(); Cross = false; RoadRoute.Clear(); FarRoad.Clear();
-                _fine.Clear(); _coarse.Clear(); _fineY.Clear(); _fineB.Clear();
+                _paths.Clear(); _cross.Clear(); _fields.Clear(); _nets.Clear(); RoadNet.Clear(); Cross = false; RoadRoute.Clear(); FarRoad.Clear();
+                _fine.Clear(); _coarse.Clear(); _fineY.Clear(); _held.Clear(); _fineB.Clear();
                 _epoch++;
                 ChunksMade = 0; PathsMade = 0; PathError = "";
             }
@@ -413,6 +413,32 @@ namespace Biomes
             return best;
         }
 
+        /// The distance on a field's edge: from the point alone, so both fields get the same. Which chunks' paths can matter
+        /// is told by their links (NetOf, cheap): planning every road two chunks away cost seconds of loading.
+        static double EdgeDistance(double x, double z)
+        {
+            long m = (long)Math.Floor(x / _chunkSize + 0.5), n = (long)Math.Floor(z / _chunkSize + 0.5);
+            // (a chunk holds its links up and right: those two below or left of an edge can still reach it)
+            Span<double> line = stackalloc double[16]; double u = CrossFar;
+            for (int c = 0; c < 16; c++)
+            {
+                var l = NetOf(m - 2 + c / 4, n - 2 + c % 4).Links; double d = double.MaxValue;
+                for (int k = 0; k + 3 < l.Length; k += 4) d = Math.Min(d, Segment(x, z, l[k], l[k + 1], l[k + 2], l[k + 3]));
+                line[c] = d; u = Math.Min(u, d);
+            }
+            if (u > EdgeReach) return u;
+            double best = u + LinkWander;
+            for (int c = 0; c < 16; c++)
+            {
+                if (line[c] - LinkWander > best) continue;
+                var p = CrossPath(m - 2 + c / 4, n - 2 + c % 4);
+                if (p != null && p != RoadPath.None) best = Math.Min(best, p.Distance(x, z, best));
+            }
+            return best;
+        }
+        /// Past this the land reacts to no road any more (the widest: a mountain pass, 4 km), its wander included.
+        const double EdgeReach = 4700;
+
         const double LinkWander = 700;
 
         /// Crossroads: the distance to the nearest road's straight link between its dots (9 chunks around).
@@ -507,7 +533,11 @@ namespace Biomes
         /// most land there is near some road, so the fine grid was built almost everywhere.)
         public const double FieldM = 20;
         static readonly ConcurrentDictionary<long, float[]> _fields = new ConcurrentDictionary<long, float[]>();
-        public static long FieldsMade;
+        public static long FieldsMade, EdgeTicks;
+        public static bool EdgesKnow = true;   // off: as before, for comparisons
+
+        /// For tests: the distances are worked out again (EdgesKnow switched).
+        public static void ForgetDistances() { _fields.Clear(); _fine.Clear(); _coarse.Clear(); _fineY.Clear(); _held.Clear(); _fineB.Clear(); _epoch++; }
 
         static double FieldDistance(double x, double z)
         {
@@ -528,7 +558,7 @@ namespace Biomes
             long key = (m + 100000) * 1000003L + (n + 100000000);
             if (_fields.TryGetValue(key, out var f)) return f;
             int N = (int)Math.Round(_chunkSize / FieldM) + 1;
-            f = new float[N * N];
+            f = new float[N * N]; long ft = 0;
             for (int k = 0; k < f.Length; k++) f[k] = (float)CrossFar;
             double ox = (m - 0.5) * _chunkSize, oz = (n - 0.5) * _chunkSize;
             const int R = 2;   // cells round a segment that get the exact distance
@@ -537,8 +567,23 @@ namespace Biomes
                 {
                     var p = CrossPath(i, j);
                     if (p == null || p == RoadPath.None) continue;
-                    p.Seed(f, N, ox, oz, FieldM, R);
+                    long s0 = System.Diagnostics.Stopwatch.GetTimestamp(); p.Seed(f, N, ox, oz, FieldM, R); ft += System.Diagnostics.Stopwatch.GetTimestamp() - s0;
                 }
+            // its edge knows the roads outside it: without them a road 2 km past the edge lowered the mountain on its own
+            // side only, a sheer wall 100 m high along the 10 km line (a playtest's picture, 2026-12-24). The exact distance
+            // to every road, so the two fields that share an edge have the same numbers on it; the sweeps carry it in.
+            // (Worlds made with Biomes 0.1.0 keep their land.)
+            if (RoadNet.On && EdgesKnow)
+            {
+                long e0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                for (int k = 0; k < N; k++)
+                {
+                    double along = k * FieldM, end = (N - 1) * FieldM;
+                    f[k] = (float)EdgeDistance(ox + along, oz); f[(N - 1) * N + k] = (float)EdgeDistance(ox + along, oz + end);
+                    f[k * N] = (float)EdgeDistance(ox, oz + along); f[k * N + N - 1] = (float)EdgeDistance(ox + end, oz + along);
+                }
+                Interlocked.Add(ref EdgeTicks, System.Diagnostics.Stopwatch.GetTimestamp() - e0);
+            }
             // two sweeps: forward (up and left neighbours), then backward
             float s = (float)FieldM, d = (float)(FieldM * Math.Sqrt(2));
             for (int zi = 0; zi < N; zi++)
@@ -558,7 +603,7 @@ namespace Biomes
                     f[k] = v;
                 }
             if (_fields.Count > 64) _fields.Clear();   // ~1 MB each
-            _fields[key] = f; Interlocked.Increment(ref FieldsMade);
+            Interlocked.Add(ref FieldTicks, ft); _fields[key] = f; Interlocked.Increment(ref FieldsMade);
             return f;
         }
 
@@ -586,6 +631,38 @@ namespace Biomes
         {
             if (!Exact || _shadow == null || RoadLayer == null) return double.NaN;
             return Interp(_fineY, FineM, x, z, ExactRoadY, true);
+        }
+
+        /// Crossroads worlds: how high a river may stand here for every road within its reach (Core.Water.RoadRoom under each, on a
+        /// ramp away from it); NaN where none is. By the nearest road alone the level jumped where two roads are equally far, by
+        /// as much as the two differ in height (2 m across a river, 2026-12-24).
+        public static double RiverRoom(double x, double z)
+        {
+            if (!Exact || _shadow == null || RoadLayer == null || !Cross) return double.NaN;
+            double h = Interp(_held, HeldM, x, z, ExactRiverRoom);
+            return h > 1e5 ? double.NaN : h;
+        }
+        const double HeldM = 40;
+        static readonly ConcurrentDictionary<long, float[]> _held = new ConcurrentDictionary<long, float[]>();
+        [ThreadStatic] static List<(int line, double d2, int seg)> _lines;
+
+        static double ExactRiverRoom(double x, double z)
+        {
+            var layer = RoadLayer; double low = 1e6; if (layer == null) return low;
+            var lines = _lines ??= new List<(int line, double d2, int seg)>();
+            foreach (var p in Near(x, z))
+            {
+                if (p == null || p == RoadPath.None) continue;
+                lines.Clear(); p.LinesNear(x, z, Core.Water.RoadReach, lines);
+                foreach (var (_, d2, seg) in lines)
+                {
+                    double up = Core.Water.RoadRamp * Math.Max(0, Math.Sqrt(d2) - 40) - Core.Water.RoadRoom;
+                    p.PointAt(seg, 0.5, out double px, out double pz);
+                    double t = p.Along(seg, x, z), y = p.Y(seg, t, layer, _offset);
+                    low = Math.Min(low, Math.Min(y, layer(px, pz)) + up);
+                }
+            }
+            return low;
         }
 
         public static double ExactRoadY(double x, double z)
@@ -814,6 +891,7 @@ namespace Biomes
         /// PointOnRoad.
         public static RoadPath CrossPath(long i, long j)
         {
+            if (RoadNet.On) return PlannedCrossPath(i, j);
             long key = (i + 100000) * 1000003L + (j + 100000000);
             if (_cross.TryGetValue(key, out var p)) return p;
             lock (_lock)
@@ -850,6 +928,180 @@ namespace Biomes
                 _cross[key] = p; if (p != RoadPath.None) PathsMade++;
                 return p;
             }
+        }
+
+        static readonly ConcurrentDictionary<long, RoadNet.Net> _nets = new ConcurrentDictionary<long, RoadNet.Net>();
+        public static long NetWait, NetMake, NetsMade, FieldTicks;
+        static readonly ConcurrentDictionary<long, object> _crossMaking = new ConcurrentDictionary<long, object>();
+
+        /// Chunk i/j's links (RoadNet.Net), from the seed alone: which dots are joined, made as CrossPath makes them.
+        public static RoadNet.Net NetOf(long i, long j)
+        {
+            long key = (i + 100000) * 1000003L + (j + 100000000);
+            if (_nets.TryGetValue(key, out var net)) return net;
+            var t0 = System.Diagnostics.Stopwatch.StartNew();
+            lock (_lock)
+            {
+                if (_nets.TryGetValue(key, out net)) return net;
+                long w0 = t0.ElapsedTicks;
+                if (_shadow == null) return RoadNet.Net.None;
+                net = MakeNet(i, j, false);
+                Interlocked.Add(ref NetWait, w0); Interlocked.Add(ref NetMake, t0.ElapsedTicks - w0); Interlocked.Increment(ref NetsMade);
+                return _nets[key] = net;
+            }
+        }
+
+        /// The game's own lines of a net's links, for the few it has no plan for (they cost more than the links).
+        public static double[][] GameLines(RoadNet.Net net)
+        {
+            lock (_lock)
+            {
+                if (net.Lines != null) return net.Lines;
+                var l = _shadow == null ? null : MakeNet(net.I, net.J, true).Lines;
+                return net.Lines = l != null && l.Length == net.Main.Length ? l : new double[net.Main.Length][];
+            }
+        }
+
+        static RoadNet.Net MakeNet(long i, long j, bool withLines)
+        {
+            var s = _shadow; RoadNet.Net net;
+            {
+                try
+                {
+                    var c = new Vector3d(i * _chunkSize, 0, j * _chunkSize);
+                    var up = new Vector3d(i * _chunkSize, 0, (j + 1) * _chunkSize);
+                    var right = new Vector3d((i + 1) * _chunkSize, 0, j * _chunkSize);
+                    s.chunks.Clear();
+                    for (long a = -1; a <= 2; a++)
+                        for (long b = -1; b <= 2; b++)
+                            s.UpdDotChunk(new Vector3d((i + a) * _chunkSize, 0, (j + b) * _chunkSize));
+                    foreach (var k in new[] { c, up, right }) s.ConnectDots(k, k, s.chunks[k].dots, s.chunks[k].dots, null, k);
+                    s.ConnectDots(up, c, s.chunks[up].dots, s.chunks[c].dots, null, c);
+                    s.ConnectDots(right, c, s.chunks[right].dots, s.chunks[c].dots, null, c);
+                    var lines = new List<double[]>(); var mains = new List<bool>(); var links = new List<double>();
+                    foreach (var road in s.chunks[c].roads)
+                    {
+                        Vector3d a = s.chunks[road.chunk1].dots[road.id1].pos, b = s.chunks[road.chunk2].dots[road.id2].pos;
+                        if (Math.Sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)) < 1) continue;
+                        if (withLines) lines.Add(GameLine(s, road, a, b)); mains.Add(road.roadType == roadGenScript.roadTypeEmu.mainRoad);
+                        links.Add(a.x); links.Add(a.z); links.Add(b.x); links.Add(b.z);
+                    }
+                    s.chunks.Clear();
+                    net = new RoadNet.Net { Links = links.ToArray(), Main = mains.ToArray(), Lines = withLines ? lines.ToArray() : null, I = i, J = j };
+                }
+                catch (Exception e) { PathError = e.Message; Plugin.Once("road net", e); net = RoadNet.Net.None; s.chunks.Clear(); }
+                return net;
+            }
+        }
+
+        /// The game's own line of a link (its PointOnRoad) as RoadPath's numbers, sampled as RoadRoute lays it.
+        static double[] GameLine(roadGenScript s, roadGenScript.roadClass road, Vector3d a, Vector3d b)
+        {
+            var xz = new List<double>(); var share = new List<double>();
+            RoadRoute.Resample(RoadRoute.GamePath(s, road), RouteStepM, xz, share);
+            var rp = new double[share.Count * PointSize];
+            for (int i = 0; i < share.Count; i++)
+            {
+                double lin = Mathd.InverseLerp(_holdMin, _holdMax, 0.5 - Math.Abs(share[i] - 0.5));
+                var end = share[i] < 0.5 ? a : b;
+                int o = i * PointSize;
+                rp[o] = xz[2 * i]; rp[o + 1] = xz[2 * i + 1]; rp[o + 2] = mainscript.Sine01FromLinear01(lin); rp[o + 3] = end.x; rp[o + 4] = end.z; rp[o + 5] = double.NaN;
+            }
+            return rp;
+        }
+
+        /// A plan as RoadPath's numbers (null: no plan).
+        public static double[] PlannedLine(Core.RoadPlan plan, Vector3d a)
+        {
+            if (plan == null) return null;
+            var xz = new List<double>(); var py = new List<double>();
+            RoadRoute.ResamplePlan(plan, RouteStepM, xz, py);
+            var pp = new double[py.Count * PointSize];
+            for (int i = 0; i < py.Count; i++)
+            {
+                int o = i * PointSize;
+                pp[o] = xz[2 * i]; pp[o + 1] = xz[2 * i + 1]; pp[o + 2] = 1; pp[o + 3] = a.x; pp[o + 4] = a.z; pp[o + 5] = py[i];
+            }
+            return pp;
+        }
+
+        /// CrossPath with every link planned (RoadNet): not under the road lock, so the planning can run on several threads.
+        static RoadPath PlannedCrossPath(long i, long j)
+        {
+            long key = (i + 100000) * 1000003L + (j + 100000000);
+            if (_cross.TryGetValue(key, out var p)) return p;
+            if (RoadNet.Planning)
+            {
+                // the land asked for a road's way while one is being planned: it would wait on itself. No road here, said once
+                if (Interlocked.Increment(ref RoadNet.Asked) == 1) Plugin.Log.LogError("road net: the land asked for a road while planning one: " + Environment.StackTrace);
+                return RoadPath.None;
+            }
+            if (_shadow == null) return null;
+            int epoch = _epoch;
+            lock (_crossMaking.GetOrAdd(key, _ => new object()))
+            {
+                if (_cross.TryGetValue(key, out p)) return p;
+                try
+                {
+                    var net = NetOf(i, j); var lines = RoadNet.Roads(net);
+                    p = lines.Count > 0 ? new RoadPath(lines, new List<bool>(net.Main)) { Links = net.Links } : RoadPath.None;
+                }
+                catch (Exception e) { PathError = e.Message; Plugin.Once("planned cross path", e); p = RoadPath.None; }
+                if (epoch != _epoch) return RoadPath.None;   // the world went meanwhile
+                _cross[key] = p; if (p != RoadPath.None) Interlocked.Increment(ref PathsMade);
+                return p;
+            }
+        }
+
+        /// Crossroads worlds: the road (its path and polyline) these points lie on.
+        public static (RoadPath path, int line) RoadOf(IList<Vector3d> points)
+        {
+            var sum = new Dictionary<(RoadPath, int), (double d2, int n)>(); var l = new List<(int line, double d2, int seg)>();
+            foreach (var q in points)
+                foreach (var p in Near(q.x, q.z))
+                {
+                    if (p == null || p == RoadPath.None) continue;
+                    l.Clear(); p.LinesNear(q.x, q.z, 30, l);
+                    foreach (var (line, d2, _) in l) { sum.TryGetValue((p, line), out var s); sum[(p, line)] = (s.d2 + d2, s.n + 1); }
+                }
+            (RoadPath, int) best = (null, -1); double least = double.MaxValue; int most = 0;
+            foreach (var kv in sum) if (kv.Value.n > most || kv.Value.n == most && kv.Value.d2 < least) { best = kv.Key; most = kv.Value.n; least = kv.Value.d2; }
+            return best;
+        }
+
+        /// Does road `own` end at x/z (a dot)? `first`: it is the lowest of the roads that end there (by its other end), `roads`: how many do.
+        public static bool EndsAt(double x, double z, (RoadPath path, int line) own, out bool first, out int roads)
+        {
+            first = false; roads = 0; if (own.path == null) return false;
+            bool Ends(RoadPath p, int l, out double ox, out double oz)
+            {
+                int a = p.LineStarts[l], b = (l + 1 < p.LineStarts.Length ? p.LineStarts[l + 1] : p.PointCount) - 1;
+                double da = Math.Abs(p.Num(a, 0) - x) + Math.Abs(p.Num(a, 1) - z), db = Math.Abs(p.Num(b, 0) - x) + Math.Abs(p.Num(b, 1) - z);
+                int o = da < db ? b : a; ox = p.Num(o, 0); oz = p.Num(o, 1);
+                return Math.Min(da, db) < 1;
+            }
+            if (!Ends(own.path, own.line, out double mx, out double mz)) return false;
+            first = true;
+            foreach (var p in Near(x, z))
+            {
+                if (p == null || p == RoadPath.None) continue;
+                for (int l = 0; l < p.LineStarts.Length; l++)
+                    if (Ends(p, l, out double ox, out double oz)) { roads++; if (ox < mx || ox == mx && oz < mz) first = false; }
+            }
+            return true;
+        }
+
+        /// The distance from x/z to the nearest road other than `own`, `reach` when none is nearer.
+        public static double OtherRoad(double x, double z, (RoadPath path, int line) own, double reach)
+        {
+            double best = reach * reach; var l = new List<(int line, double d2, int seg)>();
+            foreach (var p in Near(x, z))
+            {
+                if (p == null || p == RoadPath.None) continue;
+                l.Clear(); p.LinesNear(x, z, reach, l);
+                foreach (var (line, d2, _) in l) if ((p != own.path || line != own.line) && d2 < best) best = d2;
+            }
+            return Math.Sqrt(best);
         }
 
         /// A road link followed with the game's own PointOnRoad every StepM: per point x, z, how far the road's height
@@ -912,6 +1164,37 @@ namespace Biomes
             public double Num(int point, int k) => _pt[point * PointSize + k];
             readonly float[] _y;             // each point's road height, worked out when first asked (NaN: not yet)
             readonly float[] _b;             // each point's road blend, likewise
+
+            int[] _segLine;                  // the polyline each segment belongs to (made when first asked)
+            int[] SegLine()
+            {
+                var l = _segLine; if (l != null) return l;
+                l = new int[_segPt.Length];
+                for (int i = 0, k = 0; i < l.Length; i++) { while (k + 1 < _lineStart.Length && _segPt[i] >= _lineStart[k + 1]) k++; l[i] = k; }
+                return _segLine = l;
+            }
+
+            /// Every polyline with a point within `reach` m of x/z: its nearest distance (squared), and that segment.
+            public void LinesNear(double x, double z, double reach, List<(int line, double d2, int seg)> into)
+            {
+                if (_cells == null || _cells.Count == 0) return;
+                int from = into.Count; var sl = SegLine(); double r2 = reach * reach;
+                int i0 = Math.Max((int)Math.Floor((x - reach) / Cell), _ci0), i1 = Math.Min((int)Math.Floor((x + reach) / Cell), _ci1), j0 = Math.Max((int)Math.Floor((z - reach) / Cell), _cj0), j1 = Math.Min((int)Math.Floor((z + reach) / Cell), _cj1);
+                for (int ci = i0; ci <= i1; ci++)
+                    for (int cj = j0; cj <= j1; cj++)
+                    {
+                        if (!_cells.TryGetValue(CellKey(ci, cj), out var ids)) continue;
+                        foreach (int i in ids)
+                        {
+                            double d2 = Segment2(x, z, _seg[4 * i], _seg[4 * i + 1], _seg[4 * i + 2], _seg[4 * i + 3]);
+                            if (d2 > r2) continue;
+                            int at = -1; for (int k = from; k < into.Count; k++) if (into[k].line == sl[i]) { at = k; break; }
+                            if (at < 0) into.Add((sl[i], d2, i));
+                            // (equal: the lower segment, so the order the cells were filled in doesn't count)
+                            else if (d2 < into[at].d2 || d2 == into[at].d2 && i < into[at].seg) into[at] = (sl[i], d2, i);
+                        }
+                    }
+            }
 
             readonly bool[] _main;           // per segment: the main road's (crossroads worlds; null: all are)
             /// Crossroads paths: each road's straight link between its two dots (ax, az, bx, bz): the road wanders
@@ -1080,6 +1363,13 @@ namespace Biomes
                 dx = _seg[4 * seg + 2] - _seg[4 * seg]; dz = _seg[4 * seg + 3] - _seg[4 * seg + 1];
                 double l = Math.Sqrt(dx * dx + dz * dz);
                 if (l < 1e-9) { dx = 0; dz = 1; } else { dx /= l; dz /= l; }
+            }
+
+            /// How far along segment `seg` (0..1) its point nearest to x/z is.
+            public double Along(int seg, double x, double z)
+            {
+                double ax = _seg[4 * seg], az = _seg[4 * seg + 1], dx = _seg[4 * seg + 2] - ax, dz = _seg[4 * seg + 3] - az, l = dx * dx + dz * dz;
+                return l < 1e-9 ? 0 : Math.Max(0, Math.Min(1, ((x - ax) * dx + (z - az) * dz) / l));
             }
 
             /// The point at segment `seg`, `t` along it.

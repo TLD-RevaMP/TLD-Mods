@@ -8,6 +8,7 @@ shader (and duplicated leaf backs).
   compiles the D3D11 programs the Windows game (also under Proton) uses.
 - Project: an empty Unity project with `Assets/Shaders/` = `mods/Biomes/Shaders/` and `Assets/Editor/Build.cs` =
   `Tools/shaders/Editor/Build.cs`.
+- `BiomesFade.cginc` is shared by two of them and lies beside them.
 - Build (batchmode, needs a signed-in Unity licence):
 
       Unity -batchmode -nographics -quit -projectPath <project> -buildTarget Win64 -executeMethod Build.Bundles -logFile build.log
