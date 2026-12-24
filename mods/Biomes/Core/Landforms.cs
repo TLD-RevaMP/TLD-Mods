@@ -186,9 +186,38 @@ namespace Biomes.Core
         public static double ShortShare(BiomeWeights w) => ReliefScale <= 0 ? 0 :
             (ForestRelief * (w.Of(Biome.Forest) + w.Of(Biome.WinterForest)) + TaigaRelief * w.Of(Biome.Taiga) + PrairieRelief * w.Of(Biome.Prairie) + CanyonRelief * w.Of(Biome.CanyonLand)) / ForestRelief;
 
-        /// Long dune ridges across one wind direction: gentle windward slope, steep lee side; lower near the road.
+        /// New worlds' dunes (SandSea; set with the river style Long, so worlds made before keep their land). The first ones
+        /// (playtest 2026-12-24) were 210 m apart, dead straight and even, and stopped where the detailed land ends: beyond
+        /// ~0.4 km the game has a height every 122 m, too few to hold them.
+        public static bool WideDunes;
+
+        /// A sand sea: great dunes 500-720 m apart, 15-50 m high, their steep side 25-35 degrees, wide enough for the distant land's points; two sets
+        /// at an angle, the higher one showing, so crests wind, split and join; their height comes and goes along them; small dunes on top.
+        double SandSea(double x, double z, double roadDist)
+        {
+            double u = x * _windX + z * _windZ, v = -x * _windZ + z * _windX;
+            double bend = Noise.Fbm(x, z, 1700, 3, S(21));
+            double high = Noise.To01(Noise.Fbm(x, z, 2100, 2, S(22)));
+            double a = (14 + 36 * high) * Dune((u + 300 * bend) / 500);
+            double b = (16 + 34 * (1 - high)) * Dune((u * 0.88 + v * 0.47 - 240 * bend + 311) / 720);
+            double d = a - b, big = 0.5 * (a + b + Math.Sqrt(d * d + 16));     // the higher one, rounded where they meet
+            double small = 3.2 * Noise.SmoothStep(-0.35, 0.45, Noise.Fbm(x, z, 520, 2, S(24))) * Dune((u + 0.25 * v + 300 * bend) / 84);
+            double by = Noise.SmoothStep(40, 300, roadDist);   // lower beside a road
+            return 4 + 8 * Noise.Fbm(x, z, 4000, 3, S(23)) + (0.25 + 0.75 * by) * big + (0.1 + 0.9 * by) * small;
+        }
+
+        /// One dune, 0..1, along the wind: a long rise to a sharp crest, a short steep fall that eases out at its foot.
+        static double Dune(double p)
+        {
+            p -= Math.Floor(p);
+            if (p < 0.82) { double t = p / 0.82; return t * t * (1.7 - 0.7 * t); }
+            double q = (1 - p) / 0.18; return q * Math.Sqrt(Math.Sqrt(q));
+        }
+
+        /// The first dunes: long ridges across one wind direction: gentle windward slope, steep lee side; lower near the road.
         double Dunes(double x, double z, double roadDist)
         {
+            if (WideDunes) return SandSea(x, z, roadDist);
             double u = x * _windX + z * _windZ;             // along the wind
             double v = -x * _windZ + z * _windX;            // along the ridges
             // a fixed spacing (a spacing that varied would multiply the absolute position and curl the ridges into

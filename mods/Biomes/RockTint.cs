@@ -19,12 +19,18 @@ namespace Biomes
         /// Among the mountains the rock texture starts at ~30-37 degrees (the slope's normal.y 0.86-0.80), not the
         /// game's ~19 (0.945): gentler high ground shows its snow, scree and meadow; the faces stay rock.
         public static float MountainSlopeMin = 0.86f, MountainSlopeMax = 0.80f;
-        static float _applied = -1;
+        /// In the dunes a steep face is sand too: the rock texture there in a darker sand, coming in slowly from ~10 to ~23 degrees
+        /// (playtest 2026-12-24: red cuts along every dune; with one colour for all of it the dunes could not be seen).
+        public static float Sand, SandSlopeMin = 0.985f, SandSlopeMax = 0.92f; public static Color SandFace = new Color(0.74f, 0.54f, 0.37f, 1f); static float _sand;
+        static float _applied = -1, _appliedSand = -1;
         static bool _appliedBiomes;
         /// In Biomes worlds rock starts on slopes from GentleSlopeMin (normal.y 0.99, ~8 degrees) rather than the game's
         /// 1 (any slope at all, full at ~19): a road's bank of 14-18 degrees over flat land stood out as two pale rock
         /// bands along the road (2026-12-14, measured in the game). Steeper faces are rock as before.
         public static float GentleSlopeMin = 0.99f;
+
+        public static void Again() => _applied = -1;
+        public static string GameTint() { foreach (var kv in _game) return kv.Value.ToString(); return "none"; }
 
         /// Every frame, from the plugin's runner.
         public static void Tick()
@@ -37,20 +43,22 @@ namespace Biomes
                 var g = mainscript.GlobalFromUnityPos(mainscript.s.player.transform.position);
                 var bw = w.Regions.Weights(g.x, g.z);
                 _target = Mathf.Clamp01((float)(bw.Of(Core.Biome.ExtremePeaks) + bw.Of(Core.Biome.Mountains)));
+                _sand = Mathf.Clamp01((float)bw.Of(Core.Biome.Dunes) * 1.5f);
             }
-            if (!active) _target = 0;
+            if (!active) _target = _sand = 0;
+            Sand = Mathf.MoveTowards(Sand, _sand, Time.deltaTime / 6f);
             Amount = Mathf.MoveTowards(Amount, _target, Time.deltaTime / 6f);
             bool biomes = On && WorldChoice.Active;
-            if (Mathf.Abs(Amount - _applied) < 0.004f && biomes == _appliedBiomes) return;
-            _applied = Amount; _appliedBiomes = biomes;
+            if (Mathf.Abs(Amount - _applied) < 0.004f && Mathf.Abs(Sand - _appliedSand) < 0.004f && biomes == _appliedBiomes) return;
+            _applied = Amount; _appliedSand = Sand; _appliedBiomes = biomes;
             if (_game.Count == 0 || Time.frameCount % 600 == 0) Find();
             foreach (var kv in _game)
             {
                 if (kv.Key == null) continue;
-                kv.Key.SetColor("_CliffColor1", Color.Lerp(kv.Value.tint, Mountain, Amount));
+                kv.Key.SetColor("_CliffColor1", Color.Lerp(Color.Lerp(kv.Value.tint, Mountain, Amount), SandFace, Sand));
                 float min = biomes ? Mathf.Min(kv.Value.min, GentleSlopeMin) : kv.Value.min;
-                kv.Key.SetFloat("_CliffSlopeMin", Mathf.Lerp(min, MountainSlopeMin, Amount));
-                kv.Key.SetFloat("_CliffSlopeMax", Mathf.Lerp(kv.Value.max, MountainSlopeMax, Amount));
+                kv.Key.SetFloat("_CliffSlopeMin", Mathf.Lerp(Mathf.Lerp(min, MountainSlopeMin, Amount), SandSlopeMin, Sand));
+                kv.Key.SetFloat("_CliffSlopeMax", Mathf.Lerp(Mathf.Lerp(kv.Value.max, MountainSlopeMax, Amount), SandSlopeMax, Sand));
             }
         }
 

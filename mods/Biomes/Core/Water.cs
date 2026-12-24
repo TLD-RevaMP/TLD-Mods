@@ -66,7 +66,7 @@ namespace Biomes.Core
             PresentLo = b ? -0.6 : -0.15; PresentHi = b ? -0.4 : 0.1;
             RiversInSwamps = b; RiversInDryLand = false; RiversInBadlands = l; SlopeFull = l ? LongFull : 0.06; SlopeDry = l ? LongDry : 0.10; NoHillRivers = !b; TiltFade = b;
             GradeFull = l ? 0.10 : b ? 0.025 : 0.04; GradeDry = l ? 0.16 : b ? 0.035 : 0.06; StepsByRoad = l; TerraceDrop = l ? LongDrop : 0.2; TerraceStep = l ? 0 : 1.2;
-            FaintRoad = b ? 0.3 : Wet;
+            FaintRoad = b ? 0.3 : Wet; Landforms.WideDunes = l;
         }
         RiverNet _net;
         public RiverNet Net => _net ??= new RiverNet(_w, this, Noise.Hash(_s, 900));

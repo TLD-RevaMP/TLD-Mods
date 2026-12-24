@@ -2574,6 +2574,12 @@ namespace Biomes
             return "tiles " + n + ", rings " + WaterRings.Now;
         }
 
+        /// Tests: the dunes' steep faces: colour, and the slopes (normal.y) where it begins and is full.
+        public static string SandLook(float r, float g, float b, float min, float max)
+        {
+            RockTint.SandFace = new Color(r, g, b, 1); RockTint.SandSlopeMin = min; RockTint.SandSlopeMax = max; RockTint.Again(); return "game's " + RockTint.GameTint();
+        }
+
         /// Tests: the car nearest the player, its place in the world; the live reflection pictures and how far they reach.
         public static string CarAt()
         {
