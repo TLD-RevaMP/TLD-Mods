@@ -768,7 +768,8 @@ static class BiomesCoreTest
             var sw = System.Diagnostics.Stopwatch.StartNew();
             for (int i = 0; i < n; i++) sink += w.Height(rnd.NextDouble() * 2000 - 1000, 42000 + rnd.NextDouble() * 9000);
             us.Add(sw.Elapsed.TotalMilliseconds * 1000 / n);
-            bytes = Math.Max(bytes, (GC.GetAllocatedBytesForCurrentThread() - a0) / (double)n);
+            // (the first round not: a cache may still grow in it, once, when depends on the number of processor cores)
+            if (run > 0) bytes = Math.Max(bytes, (GC.GetAllocatedBytesForCurrentThread() - a0) / (double)n);
         }
         us.Sort();
         Check($"a ground height costs under 15 us ({F(Math.Round(us[1], 1))} us, game-like, release)", us[1] < 15 && sink != 0);
