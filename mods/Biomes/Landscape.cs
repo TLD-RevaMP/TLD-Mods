@@ -259,7 +259,7 @@ namespace Biomes
             }
             RoadLine.BlendLayer = w.RoadBlend;
             _farWorld = crossroads && WorldChoice.JunctionRoom ? FarLand(seed) : null;
-            _world = w;
+            RoadLine.Publish(() => _world = w);
             ForgetMemo();
         }
 

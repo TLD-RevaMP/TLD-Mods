@@ -17,7 +17,7 @@ worlds then load as the game's own terrain.
 ## Playing it
 
 - **Pick it:** New game, then the **Terrain** row of the new-game screen: **Biomes**. The gear next to it opens Biomes'
-  settings. Pick Biomes again for each new game (it is not remembered after a restart). A Biomes save always loads as Biomes.
+  settings. Pick Biomes again for each new game (it is not remembered after a restart). A Biomes save always loads as Biomes: its landscape is written in a small file beside it (`.biomes`), so copy that file along with the save.
 - **With TerrainChoice installed** the Terrain row is TerrainChoice's; it lists Biomes too from TerrainChoice 0.5.1 on.
 - **Side roads:** pick **Biomes (crossroads)** instead for the game's crossroads layout: side roads every way, the
   land shaped around all of them (mountains are lower there: every road gets its pass).
@@ -70,7 +70,7 @@ worlds then load as the game's own terrain.
   its dots, its links, its sideways noise, its heights), so the land shapes itself around the road; distances and the
   road's height from cached grids.
 - `Landscape.cs`: the TerrainApi source (ground, road layer, road blend, ground colour, the game's biome number).
-- `WorldChoice.cs`: which worlds are Biomes worlds (new game, save, the host's).
+- `WorldChoice.cs`: which worlds are Biomes worlds (new game, save, the host's), and the file beside each save.
 - `Scenery.cs`: the game's scenery spawner with Biomes' biomes; tree, log and rock categories.
 - `PackTrees.cs`, `Art.cs`: the trees, logs and rocks, from OBJ models and textures packed in `Biomes.art`, inside the DLL
   (built by `Tools/packart.py`; see `CREDITS.md`).

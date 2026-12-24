@@ -149,6 +149,8 @@ namespace Biomes
     public static class RoadLine
     {
         static roadGenScript _shadow;
+        /// Tests: chunks whose road points were drawn before the game had set the world's seed (must stay 0).
+        public static long WrongSeed; public static string WrongSeedBy = "";
         static readonly object _lock = new object();
         static readonly ConcurrentDictionary<long, double[]> _chunks = new ConcurrentDictionary<long, double[]>();
         static double _chunkSize = 10000;
@@ -185,7 +187,23 @@ namespace Biomes
             _holdMin = Field(real, "startEndHeightMarginMin", 0.1); _holdMax = Field(real, "startEndHeightMarginMax", 0.25);
             if (s.chunks == null) s.chunks = new Dictionary<Vector3d, roadGenScript.dotChunkClass>();
             _chunkSize = real.chunkSize;
-            _shadow = s;
+            _next = s;
+        }
+
+        /// The new world's road and its land (setWorld) go out together, under the lock the paths are made in, and nothing
+        /// worked out before that is kept: with the road known and the land not yet, a path was made without its plan.
+        public static void Publish(Action setWorld)
+        {
+            lock (_lock) { _shadow = _next; _next = null; setWorld(); Forget(); }
+        }
+        static roadGenScript _next;
+
+        static void Forget()
+        {
+            _epoch++;   // before the clearing: see Keep
+            _chunks.Clear(); _mainDots.Clear();
+            _paths.Clear(); _cross.Clear(); _fields.Clear(); _nets.Clear(); RoadNet.Clear(); RoadRoute.Clear(); FarRoad.Clear();
+            _fine.Clear(); _coarse.Clear(); _fineY.Clear(); _held.Clear(); _fineB.Clear();
         }
 
         public static void Stop()
@@ -193,11 +211,9 @@ namespace Biomes
             lock (_lock)
             {
                 if (_shadow != null) UnityEngine.Object.Destroy(_shadow.gameObject);
-                _shadow = null;
-                _chunks.Clear(); _mainDots.Clear();
-                _paths.Clear(); _cross.Clear(); _fields.Clear(); _nets.Clear(); RoadNet.Clear(); Cross = false; RoadRoute.Clear(); FarRoad.Clear();
-                _fine.Clear(); _coarse.Clear(); _fineY.Clear(); _held.Clear(); _fineB.Clear();
-                _epoch++;
+                if (_next != null) UnityEngine.Object.Destroy(_next.gameObject);
+                _shadow = _next = null; Cross = false;
+                Forget();
                 ChunksMade = 0; PathsMade = 0; PathError = "";
             }
         }
@@ -272,6 +288,7 @@ namespace Biomes
                 RoadProf.MarkBuilt();
                 var s = _shadow;
                 if (s == null) return null;
+                if (s.mapSetting != null && s.mapSetting.seed != WorldChoice.Seed) { WrongSeed++; WrongSeedBy = "chunk " + n + " seed " + s.mapSetting.seed + " thread " + Thread.CurrentThread.ManagedThreadId + " " + Environment.StackTrace; }
                 var key = new Vector3d(0, 0, n * _chunkSize);
                 bool had = s.chunks.TryGetValue(key, out var kept);
                 s.chunks.Remove(key);
@@ -354,8 +371,9 @@ namespace Biomes
             // one point's height asks several times (landform, region blend, canyon cut, road blend, colour): the last
             // answer per thread (2026-12-09: a height cost 28-40 us, an exact distance 4.7)
             if (_memo && _memoEpoch == _epoch && x == _mx && z == _mz) return _md;
+            int epoch = _epoch;
             double d = Measure(x, z);
-            _mx = x; _mz = z; _md = d; _memo = true; _memoEpoch = _epoch;
+            _mx = x; _mz = z; _md = d; _memo = true; _memoEpoch = epoch;
             return d;
         }
 
@@ -363,6 +381,10 @@ namespace Biomes
         [ThreadStatic] static bool _memo;
         /// A new world: forget each thread's last answer (another road).
         static volatile int _epoch;
+
+        /// Keep what a thread worked out, unless the world it began in is gone (epoch: _epoch as it began): threads of the
+        /// world before go on for a moment while the next one starts, and what they kept then was used in the next world.
+        static void Keep<T>(ConcurrentDictionary<long, T> d, long key, T v, int epoch) { d[key] = v; if (epoch != _epoch) d.TryRemove(key, out _); }
         [ThreadStatic] static int _memoEpoch;
 
         static double Measure(double x, double z)
@@ -470,7 +492,7 @@ namespace Biomes
             int m = BlockCells + 1;
             if (!blocks.TryGetValue(key, out var g))
             {
-                long tb = RoadProf.Miss(); RoadProf.MarkBuilt(); RoadProf.At(x, z);
+                int epoch = _epoch; long tb = RoadProf.Miss(); RoadProf.MarkBuilt(); RoadProf.At(x, z);
                 g = new float[m * m];
                 for (int j = 0; j < m; j++)
                     for (int i = 0; i < m; i++)
@@ -479,7 +501,7 @@ namespace Biomes
                         g[j * m + i] = (float)exact(px, pz);
                     }
                 if (blocks.Count > 30000) blocks.Clear();   // ~50 MB at most; rebuilt on demand
-                blocks[key] = g; Interlocked.Increment(ref BlocksMade);
+                Keep(blocks, key, g, epoch); Interlocked.Increment(ref BlocksMade);
                 RoadProf.Done(blocks == _fine ? RoadProf.FineBlock : RoadProf.OtherBlock, tb);
             }
             double fx = (x - bx * block) / cell, fz = (z - bz * block) / cell;
@@ -537,7 +559,7 @@ namespace Biomes
         public static bool EdgesKnow = true;   // off: as before, for comparisons
 
         /// For tests: the distances are worked out again (EdgesKnow switched).
-        public static void ForgetDistances() { _fields.Clear(); _fine.Clear(); _coarse.Clear(); _fineY.Clear(); _held.Clear(); _fineB.Clear(); _epoch++; }
+        public static void ForgetDistances() { _epoch++; _fields.Clear(); _fine.Clear(); _coarse.Clear(); _fineY.Clear(); _held.Clear(); _fineB.Clear(); }
 
         static double FieldDistance(double x, double z)
         {
@@ -557,6 +579,7 @@ namespace Biomes
         {
             long key = (m + 100000) * 1000003L + (n + 100000000);
             if (_fields.TryGetValue(key, out var f)) return f;
+            int epoch = _epoch;
             int N = (int)Math.Round(_chunkSize / FieldM) + 1;
             f = new float[N * N]; long ft = 0;
             for (int k = 0; k < f.Length; k++) f[k] = (float)CrossFar;
@@ -603,7 +626,7 @@ namespace Biomes
                     f[k] = v;
                 }
             if (_fields.Count > 64) _fields.Clear();   // ~1 MB each
-            Interlocked.Add(ref FieldTicks, ft); _fields[key] = f; Interlocked.Increment(ref FieldsMade);
+            Interlocked.Add(ref FieldTicks, ft); Keep(_fields, key, f, epoch); Interlocked.Increment(ref FieldsMade);
             return f;
         }
 
@@ -640,7 +663,7 @@ namespace Biomes
         {
             if (!Exact || _shadow == null || RoadLayer == null || !Cross) return double.NaN;
             double block = HeldM * HeldCells; long bx = (long)Math.Floor(x / block), bz = (long)Math.Floor(z / block), key = bx * 4000037L + bz;
-            if (!_held.TryGetValue(key, out var g)) { if (_held.Count > 4000) _held.Clear(); _held[key] = g = HeldBlock(bx * block, bz * block); }
+            if (!_held.TryGetValue(key, out var g)) { if (_held.Count > 4000) _held.Clear(); int epoch = _epoch; Keep(_held, key, g = HeldBlock(bx * block, bz * block), epoch); }
             const int m = HeldCells + 1; double fx = (x - bx * block) / HeldM, fz = (z - bz * block) / HeldM;
             int ix = Math.Min(HeldCells - 1, (int)fx), iz = Math.Min(HeldCells - 1, (int)fz); double tx = fx - ix, tz = fz - iz;
             double a = g[iz * m + ix] + (g[iz * m + ix + 1] - g[iz * m + ix]) * tx, b = g[(iz + 1) * m + ix] + (g[(iz + 1) * m + ix + 1] - g[(iz + 1) * m + ix]) * tx, h = a + (b - a) * tz;

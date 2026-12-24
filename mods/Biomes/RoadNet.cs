@@ -60,7 +60,7 @@ namespace Biomes
                 });
                 n = new Near { Links = l.ToArray(), Dots = d.ToArray() };
                 if (_cells.Count > 40000) _cells.Clear();
-                _cells[(i, j)] = n;
+                _cells[(i, j)] = n; if (e != _epoch) _cells.TryRemove((i, j), out _);   // (the world went meanwhile: RoadLine.Keep)
             }
             _last = n; _li = i; _lj = j; _le = e;
             return n;
@@ -109,7 +109,9 @@ namespace Biomes
             var key = ((long)Math.Round(x * 10), (long)Math.Round(z * 10));
             if (_heights.TryGetValue(key, out double h)) return h;
             if (_heights.Count > 100000) _heights.Clear();
-            return _heights[key] = w.RoadHeightPlain(x, z);
+            int e = _epoch; _heights[key] = h = w.RoadHeightPlain(x, z);
+            if (e != _epoch) _heights.TryRemove(key, out _);
+            return h;
         }
 
         const double AxisReach = 1200;
@@ -152,6 +154,7 @@ namespace Biomes
         public static Dot[] DotsOf(long i, long j)
         {
             if (_dots.TryGetValue((i, j), out var r)) return r;
+            int e = _epoch;
             double c = RoadLine.ChunkSize, x0 = (i - 0.5) * c, z0 = (j - 0.5) * c;
             var at = new SortedDictionary<(double, double), List<(bool main, double ux, double uz)>>();
             Links(x0, z0, x0 + c, z0 + c, (n, k) =>
@@ -190,7 +193,8 @@ namespace Biomes
                 }
                 o.Add(d);
             }
-            return _dots[(i, j)] = o.ToArray();
+            _dots[(i, j)] = r = o.ToArray(); if (e != _epoch) _dots.TryRemove((i, j), out _);
+            return r;
         }
 
         /// Two roads leaving a dot at more than this angle to each other run through it as one.

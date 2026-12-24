@@ -70,7 +70,7 @@ namespace Biomes
                 var wp = p == NoPlan ? null : p;
                 WarmPool.Later(() => { if (ReferenceEquals(Landscape.World, w)) { Warm(w, a, b, wp); if (ReferenceEquals(Landscape.World, w)) _warmDone[key] = 0; } });
             }
-            _plans[key] = p;
+            _plans[key] = p; if (!ReferenceEquals(Landscape.World, w)) _plans.TryRemove(key, out _);   // (a plan for a world that is gone)
             if (p == NoPlan) Unplanned++; else Planned++;
             if (System.Threading.Thread.CurrentThread.ManagedThreadId == 1) { MainPlans++; MainMs += t0.ElapsedMilliseconds; }
             return p == NoPlan ? null : p;
