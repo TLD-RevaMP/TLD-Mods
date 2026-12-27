@@ -13,6 +13,7 @@ using TvBrowser;
 // its page all the time; the browser is ended from outside, or its files are damaged, and the mod has to get the page back
 // or say why it can't.
 //   TVB_CEF=<an unpacked cef-...-linux64 folder> TVB_ARCHIVE=<its files as .tar.bz2, laid out as CEF's> tvrecovery <crash|missing|changed|nocard>
+// Without them the test says SKIP and passes, so CI needs no browser.
 static class TvBrowserRecoveryTest
 {
     static int passed, failed;
@@ -74,6 +75,7 @@ static class TvBrowserRecoveryTest
     static int Main(string[] a)
     {
         string archive = Environment.GetEnvironmentVariable("TVB_ARCHIVE"), unpacked = Environment.GetEnvironmentVariable("TVB_CEF");
+        if (string.IsNullOrEmpty(archive) || string.IsNullOrEmpty(unpacked)) { Console.WriteLine("TV Browser recovery test: SKIP (set TVB_CEF and TVB_ARCHIVE to a real browser)"); return 0; }
         root = Path.Combine(Path.GetTempPath(), "tvrecovery-" + Environment.ProcessId);
         string stub = Path.Combine(root, "libkernel32.so");
         Directory.CreateDirectory(root);
