@@ -100,7 +100,8 @@ namespace TvBrowser
         private static Process _proc;
         private static HostProcess _host;
         private static string _profile;
-        private static float _idleSince = -1f, _startedAt;
+        private static float _idleSince = -1f, _startedAt, _runningAt;
+        private static int _stops;
         private static readonly List<Tab> Tabs = new List<Tab>();
         private static readonly Dictionary<string, Tab> HostPages = new Dictionary<string, Tab>();     // tvbrowser-host's page key -> its tab
         private static int _pageNo;
@@ -127,6 +128,11 @@ namespace TvBrowser
         public static void Download()
         {
             if (Installed || Now == Phase.Downloading) return;
+            Fetch();
+        }
+
+        private static void Fetch()
+        {
             Accepted = true;
             Now = Phase.Downloading; Status = "downloading the browser...";
             Plugin.Runner.StartCoroutine(DownloadRoutine(Pinned));
@@ -188,9 +194,24 @@ namespace TvBrowser
 
         private static void Finish(string tmp)
         {
-            if (Directory.Exists(ProgramDir)) Directory.Delete(ProgramDir, true);
-            Directory.Move(tmp, ProgramDir);
+            // one that just closed can hold its files a moment longer (Windows)
+            for (int tries = 0; ; tries++)
+                try
+                {
+                    if (Directory.Exists(ProgramDir)) Directory.Delete(ProgramDir, true);
+                    Directory.Move(tmp, ProgramDir);
+                    return;
+                }
+                catch (Exception e) when (tries < 20 && (e is IOException || e is UnauthorizedAccessException)) { Thread.Sleep(500); }
         }
+
+        /// Where a file of the archive goes in ProgramDir.
+        private static string Unpacked(string rel) =>
+            rel.StartsWith("Resources/locales/") ? "locales/" + Path.GetFileName(rel) : rel == "Release/bootstrap.exe" ? "tvbrowser-host.exe" : Path.GetFileName(rel);
+
+        /// The unpacked files against the list kept of them (Recovery.Check).
+        private static Recovery.Files CheckFiles(bool thorough, out string what) =>
+            Recovery.Check(ProgramDir, Array.ConvertAll(Pinned.Files, Unpacked), thorough, out what);
 
         private static void UnpackCef(Package pkg, string archive)
         {
@@ -207,8 +228,7 @@ namespace TvBrowser
                     int slash = name.IndexOf('/');
                     string rel = slash < 0 ? name : name.Substring(slash + 1);
                     if (Array.IndexOf(pkg.Files, rel) < 0) return;
-                    string to = Path.Combine(tmp, rel.StartsWith("Resources/locales/") ? Path.Combine("locales", Path.GetFileName(rel))
-                                                : rel == "Release/bootstrap.exe" ? "tvbrowser-host.exe" : Path.GetFileName(rel));
+                    string to = Path.Combine(tmp, Unpacked(rel));
                     Directory.CreateDirectory(Path.GetDirectoryName(to));
                     using (var dst = File.Create(to))
                     {
@@ -224,6 +244,12 @@ namespace TvBrowser
                 });
             }
             foreach (var f in pkg.Files) if (!found.Contains(f)) throw new IOException("no " + f + " in it");
+            // what they are now, to tell later whether something changed or removed one
+            var list = new List<string>();
+            foreach (var f in pkg.Files)
+                using (var sha = SHA256.Create()) using (var s = File.OpenRead(Path.Combine(tmp, Unpacked(f))))
+                    list.Add(Recovery.Line(Unpacked(f), s.Length, sha.ComputeHash(s)));
+            File.WriteAllLines(Path.Combine(tmp, Recovery.ListName), list);
             Finish(tmp);
         }
 
@@ -254,13 +280,73 @@ namespace TvBrowser
         }
 
         /// A player asks again after a failure (taking a TV's keyboard): the next TV that needs the browser starts it.
-        public static void Retry() { if (Now == Phase.Failed) Now = Installed ? Phase.Off : Phase.Missing; }
+        public static void Retry() { if (Now == Phase.Failed) { Now = Installed ? Phase.Off : Phase.Missing; Mend.Retry(); } }
 
         public static void Fail(string why)
         {
             Status = why; Now = Phase.Failed; DownloadFrac = -1f;
             Plugin.Log.LogWarning("TV browser: " + why);
             Stop();
+        }
+
+        // ------------------------------------------------------------------ when it closes by itself
+
+        private static readonly Recovery Mend = new Recovery();
+        /// What the browser itself writes about its errors, since its last start.
+        private static string LogFile => Path.Combine(Dir, "browser.log");
+
+        /// The browser closed, or didn't start: why goes to the log, and it is started again, without the graphics card if
+        /// it had only just started, or downloaded again if its files aren't what they were (Recovery).
+        private static void Closed(string why)
+        {
+            float ran = Now == Phase.Running ? Time.realtimeSinceStartup - _runningAt : 0f;
+            bool card = !Mend.NoGraphicsCard && Plugin.GraphicsCard.Value;
+            var p = _proc;
+            Stop();
+            int stops = _stops;
+            Now = Phase.Starting; Status = "the browser closed: looking at why...";
+            string system = SystemInfo.operatingSystem + ", " + SystemInfo.graphicsDeviceName + " (" + SystemInfo.graphicsDeviceVersion + ")";
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string exit = null, wrong = null;
+                var tail = new List<string>();
+                var files = Recovery.Files.Unknown;
+                try { if (p != null && p.WaitForExit(2500)) exit = Recovery.Exit(p.ExitCode); } catch { }
+                try
+                {
+                    if (File.Exists(LogFile))
+                        using (var f = new FileStream(LogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        {
+                            f.Seek(-Math.Min(f.Length, 16384), SeekOrigin.End);
+                            using (var r = new StreamReader(f)) tail = Recovery.Tail(r.ReadToEnd(), 8);
+                        }
+                }
+                catch { }
+                try { files = CheckFiles(true, out wrong); } catch (Exception e) { wrong = "its files couldn't be read: " + e.Message; }
+                Main.Enqueue(() =>
+                {
+                    string reason = why + (exit != null ? ": " + exit : "") + (wrong != null ? "; " + wrong : "");
+                    var log = Plugin.Log;
+                    log.LogWarning($"TV browser: {reason} (after {ran:0} s, {(card ? "with" : "without")} the graphics card; its files: {files.ToString().ToLowerInvariant()})");
+                    log.LogWarning($"TV browser: TV Browser {Plugin.Version}, {(Linux ? "Linux" : "Windows")} build, {Recovery.Clean(system)}");
+                    foreach (var l in tail) log.LogWarning("TV browser's own log: " + l);
+                    if (stops != _stops || Now != Phase.Starting) return;   // no TV needs it any more
+                    var step = Mend.Next(files, ran, Time.realtimeSinceStartup);
+                    if (step == Recovery.Step.WithoutGraphicsCard && !card) step = Mend.Next(files, 0f, Time.realtimeSinceStartup);
+                    switch (step)
+                    {
+                        case Recovery.Step.GiveUp: Fail(reason + " (more in BepInEx/LogOutput.log)"); break;
+                        case Recovery.Step.Replace:
+                            log.LogInfo("TV browser: downloading the browser again");
+                            Fetch();
+                            break;
+                        default:
+                            log.LogInfo("TV browser: starting it again" + (step == Recovery.Step.WithoutGraphicsCard ? ", without the graphics card" : ""));
+                            Now = Phase.Off; Status = "";
+                            break;
+                    }
+                });
+            });
         }
 
         // ------------------------------------------------------------------ the program
@@ -294,20 +380,39 @@ namespace TvBrowser
         /// after a click.
         internal static string AutoplayArg(bool on) => " --autoplay-policy=" + (on ? "no-user-gesture-required" : "user-gesture-required");
 
+        /// Once the TV that asked for the browser has its (empty) page: Closed and Fail take every page away.
+        private static void Later(Action what)
+        {
+            Now = Phase.Starting;
+            int stops = _stops;
+            Main.Enqueue(() => { if (stops == _stops) what(); });
+        }
+
         private static void Start()
         {
             if (Now != Phase.Off && Now != Phase.Failed || !Installed) return;
+            // its files could be gone since (an antivirus, a cleaner): it would only crash
+            string wrong = null;
+            try { if (CheckFiles(false, out wrong) == Recovery.Files.Damaged) { Later(() => Closed("the browser's files are damaged")); return; } } catch { }
+            if (!Linux && !UnderWine && Regex.Match(SystemInfo.operatingSystem, @"\((\d+)\.") is var win && win.Success && int.Parse(win.Groups[1].Value) < 10)
+            {
+                Later(() => Fail("the browser needs Windows 10 or newer"));
+                return;
+            }
+            TryDelete(LogFile);
+            bool card = Plugin.GraphicsCard.Value && !Mend.NoGraphicsCard;
             Now = Phase.Starting; Status = "starting the browser..."; _startedAt = Time.realtimeSinceStartup; Starts++;
             string profile = _profile = Path.Combine(ProfileRoot, "profile-" + Process.GetCurrentProcess().Id + "-" + Starts);
+            int stops = _stops;
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try
                 {
                     Directory.CreateDirectory(profile);
-                    var cdp = StartHost(profile);
+                    var cdp = StartHost(profile, card);
                     Main.Enqueue(() => Connected(cdp));
                 }
-                catch (Exception e) { Main.Enqueue(() => Fail("the browser couldn't start: " + e.Message)); }
+                catch (Exception e) { Main.Enqueue(() => { if (stops == _stops) Closed("the browser couldn't start: " + e.Message); }); }
             });
         }
 
@@ -326,7 +431,7 @@ namespace TvBrowser
         /// The Linux build under Wine: Wine starts a Linux program it is asked to (but not the dynamic loader, a library,
         /// and not a file without its execute bit, which a file the game writes doesn't have), so /bin/sh starts the
         /// loader with it.
-        private static Cdp StartHost(string profile)
+        private static Cdp StartHost(string profile, bool card)
         {
             WriteHostFiles();
             int port = FreePort();
@@ -338,18 +443,19 @@ namespace TvBrowser
                 _memoryId = Guid.NewGuid().ToString("N").Substring(0, 12);
                 if (Linux) ForgetOldPictures();
                 string args = "--tvb-control=" + ((IPEndPoint)listener.LocalEndpoint).Port + ":" + token +
-                              " --remote-debugging-port=" + port + " --remote-debugging-address=127.0.0.1 --lang=en-US" + CommonArgs + AutoplayArg(Plugin.Autoplay.Value);
+                              " --remote-debugging-port=" + port + " --remote-debugging-address=127.0.0.1 --lang=en-US" + CommonArgs + AutoplayArg(Plugin.Autoplay.Value) +
+                              (card ? "" : " --disable-gpu --disable-gpu-compositing");
                 if (Linux)
                 {
                     string host = UnixName(Path.Combine(ProgramDir, "tvbrowser-host")), data = UnixName(profile), sh = DosName("/bin/sh");
                     if (host == null || data == null || sh == null) throw new IOException("Wine didn't give the browser's Linux paths");
-                    args = "-c \"exec /lib64/ld-linux-x86-64.so.2 \\\"$0\\\" \\\"$@\\\"\" " + Quote(host) + " " + args + " --user-data-dir=" + Quote(data);
+                    args = "-c \"exec /lib64/ld-linux-x86-64.so.2 \\\"$0\\\" \\\"$@\\\"\" " + Quote(host) + " " + args + " --user-data-dir=" + Quote(data) + " --log-file=" + Quote(UnixName(LogFile));
                     // no Process to keep: Wine has no handle for a Linux program (its id is 0)
                     using (Process.Start(new ProcessStartInfo(sh, args) { UseShellExecute = false, CreateNoWindow = true })) { }
                 }
                 else
                 {
-                    args += " --user-data-dir=" + Quote(profile) + (UnderWine ? " --no-sandbox" : "");
+                    args += " --user-data-dir=" + Quote(profile) + " --log-file=" + Quote(LogFile) + (UnderWine ? " --no-sandbox" : "");
                     _proc = Process.Start(new ProcessStartInfo(Path.Combine(ProgramDir, "tvbrowser-host.exe"), args)
                                           { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = ProgramDir });
                 }
@@ -358,7 +464,7 @@ namespace TvBrowser
                 {
                     if (sw.ElapsedMilliseconds > 45000) throw new IOException("the browser didn't start in 45 s");
                     var proc = _proc;
-                    if (proc != null && proc.HasExited) throw new IOException("the browser closed at once (exit code " + proc.ExitCode + ")");
+                    if (proc != null && proc.HasExited) throw new IOException("the browser closed at once");
                     if (!listener.Pending()) { Thread.Sleep(50); continue; }
                     var tcp = listener.AcceptTcpClient();
                     tcp.NoDelay = true;
@@ -492,7 +598,7 @@ namespace TvBrowser
         private static void Connected(Cdp cdp)
         {
             if (Now != Phase.Starting) { cdp.Dispose(); return; }
-            Connection = cdp; Now = Phase.Running; Status = "";
+            Connection = cdp; Now = Phase.Running; Status = ""; _runningAt = Time.realtimeSinceStartup;
             Plugin.Log.LogInfo($"TV browser running (CEF, {(Linux ? "Linux build outside Wine" : "Windows build")}, started in {Time.realtimeSinceStartup - _startedAt:0.0} s)");
             cdp.Send("Browser.setDownloadBehavior", Json.O("behavior", "deny"));
             foreach (var t in Tabs) if (!t.Ready && t.TargetId == null) { t.Create(); TabsMade++; }
@@ -501,6 +607,7 @@ namespace TvBrowser
         /// Stops the program and forgets every page (the TVs make new ones when they need them).
         public static void Stop()
         {
+            _stops++;
             foreach (var t in Tabs) t.Screen.TabLost(t);
             Tabs.Clear(); HostPages.Clear(); Sound.Clear();
             var cdp = Connection; Connection = null;
@@ -703,12 +810,12 @@ namespace TvBrowser
             if (Connection != null)
             {
                 Connection.Pump(OnEvent);
-                if (!Connection.Open) { Fail("the browser stopped: " + Connection.Problem); return; }
+                if (!Connection.Open) { Closed("the browser closed"); return; }
                 foreach (var t in Tabs) t.Tick();
             }
             if (Now == Phase.Running)
             {
-                if (_host == null || _host.Gone) { Fail("the browser closed"); return; }
+                if (_host == null || _host.Gone) { Closed("the browser closed"); return; }
             }
             // pages opened while the browser was still downloading (or before a retry) wait for it: start it for them now
             if (Now == Phase.Off && Tabs.Count > 0) Start();

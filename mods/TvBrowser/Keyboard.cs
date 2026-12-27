@@ -384,7 +384,7 @@ namespace TvBrowser
                 {
                     var tab = Focused.Tab;
                     if (BarOpen) lines.Add(("Address or search: " + BarText + "_", _text));
-                    else lines.Add(((tab == null || !tab.Ready ? "starting the browser..." : tab.Home ? "start page" : tab.Url) + (tab != null && tab.Loading ? "   (loading)" : ""), _text));
+                    else lines.Add(((tab == null || !tab.Ready ? (Browser.Status.Length > 0 ? Browser.Status : "starting the browser...") : tab.Home ? "start page" : tab.Url) + (tab != null && tab.Loading ? "   (loading)" : ""), _text));
                     lines.Add((BarOpen ? "Enter: go    Esc: close    Ctrl+V: paste    Ctrl+A: clear"
                                        : "Esc: leave   mouse: point and click   Ctrl+L: address   F2: links   wheel, PgUp/PgDn: scroll   Alt+←/→: back/forward   F5: reload   Ctrl +/-/0: zoom   Ctrl+C: copy", _small));
                 }

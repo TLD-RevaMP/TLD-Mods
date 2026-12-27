@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- TvBrowserRecoveryTest.cs: the mod's own Browser.cs with the real browser (CEF's Linux build), without the game -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems><LangVersion>latest</LangVersion><NoWarn>CS8981;CS0649;CS0169;CS0414</NoWarn><AssemblyName>tvrecovery</AssemblyName></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="TvBrowserRecoveryTest.cs" />
+    <Compile Include="../mods/TvBrowser/Browser.cs;../mods/TvBrowser/Recovery.cs;../mods/TvBrowser/Cdp.cs;../mods/TvBrowser/Tab.cs;../mods/TvBrowser/Pictures.cs" />
+    <Compile Include="../mods/TvBrowser/Core.cs;../mods/TvBrowser/Json.cs;../mods/TvBrowser/PageInput.cs;../mods/TvBrowser/Pages.cs;../mods/TvBrowser/Bzip2.cs;../mods/TvBrowser/Tar.cs;../mods/TvBrowser/Sound.cs" />
+    <Compile Include="$(RevampDir)/src/TLDRevamp.Multiplayer/Records.cs" />
+    <EmbeddedResource Include="../mods/TvBrowser/Host/linux-x64/*" LogicalName="host.%(Filename)%(Extension)" WithCulture="false" />
+    <None Include="tvbrowser_wine.c" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -47,8 +47,19 @@ shared memory that the mod reads straight onto the TV's texture (a file in `/dev
 Windows). A page that doesn't change costs nothing.
 
 Settings (`BepInEx/config/tldrevamp.tvbrowser.cfg`): the key, the pointer's speed, how close you must be, how far away a TV keeps its page
-open (25 m), the picture rate (60 a second by default), the search address, the volume keys, and how loud TVs
+open (25 m), the picture rate (60 a second by default), whether the browser uses the graphics card, the search address, the volume keys, and how loud TVs
 are for you and how far away one is heard.
+
+### When the browser closes by itself
+
+The mod starts it again: without the graphics card if it had only just started (a graphics driver or an overlay can crash
+it), and downloaded anew if one of its files is missing or changed (an antivirus can remove one). After that it stops
+trying and the TV says why; **Enter** tries once more. The reason, the browser's exit code (on Windows) and its own last
+error lines are in `BepInEx/LogOutput.log`, on the lines with "TV browser". Setting `UseGraphicsCard` to false makes the
+browser draw without the graphics card from the start.
+
+To begin afresh by hand, close the game and delete `BepInEx/config/TvBrowser/`: the browser is kept there, not with the mod,
+so reinstalling the mod doesn't replace it.
 
 ### YouTube
 
@@ -98,6 +109,7 @@ TV's copy. Replays are local files, but they do hold those pictures of whatever 
 | `Keyboard.cs` | Taking the keyboard, keys into commands, the address bar, sending keys to others, the on-screen help |
 | `Core.cs` | The shared state and its edits, addresses and their checks, keys, commands (pure, unit tested) |
 | `Browser.cs` | Downloading, starting and stopping the browser; its pages; pop-ups |
+| `Recovery.cs` | What to do when the browser closed by itself, its exit codes in words, checking its files (unit tested) |
 | `Bzip2.cs`, `Tar.cs` | Unpacking CEF's `.tar.bz2` (unit tested) |
 | `Host/` | `tvbrowser-host` (C++ on CEF) and how it is built (`build.sh` for Linux, `build-windows.sh` with mingw-w64 for Windows); `linux-x64/` and `windows-x64/` are the builds the DLL carries |
 | `Cdp.cs`, `Json.cs` | The DevTools protocol over a WebSocket of its own (no libraries) |
@@ -113,6 +125,8 @@ TV's copy. Replays are local files, but they do hold those pictures of whatever 
 ```sh
 dotnet run --project tests/TvBrowserCoreTest.csproj                                 # state, edits, addresses, keys
 TVB_CHROME=/path/to/chrome-headless-shell dotnet run --project tests/TvBrowserPageTest.csproj   # in a real browser
+# the browser closing by itself or with damaged files: the real browser on Linux, without the game (needs gcc)
+TVB_CEF=.../cef-156.0.15-linux64 TVB_ARCHIVE=cef.tar.bz2 dotnet run --project tests/TvBrowserRecoveryTest.csproj -- crash   # also: missing, changed, nocard
 tools/tvbrowser.py                                   # in TLD-RevaMP: two players in the game
 tools/tvsound.py [--youtube]                         # in TLD-RevaMP: the sound, in one game
 ```

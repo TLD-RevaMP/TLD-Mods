@@ -21,7 +21,7 @@ namespace TvBrowser
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "tldrevamp.tvbrowser";
-        public const string Version = "0.5.1";
+        public const string Version = "0.5.2";
 
         internal static ManualLogSource Log;
         internal static ModInfo Mod;
@@ -33,7 +33,7 @@ namespace TvBrowser
         internal static ConfigEntry<string> SearchUrl;
         internal static ConfigEntry<float> ActiveRange, UseRange, PointerSpeed, Volume, HearWithin;
         internal static ConfigEntry<int> Fps;
-        internal static ConfigEntry<bool> Autoplay;
+        internal static ConfigEntry<bool> Autoplay, GraphicsCard;
 
         private void Awake()
         {
@@ -43,6 +43,7 @@ namespace TvBrowser
             FocusKey = Config.Bind("Keys", "UseTv", KeyCode.U, "Look at a TV that is on and press this to take its keyboard (Esc gives it back)");
             SearchUrl = Config.Bind("Browser", "SearchUrl", "https://html.duckduckgo.com/html/?q=", "Words typed in the address bar are searched here (the words are appended)");
             Autoplay = Config.Bind("Browser", "Autoplay", true, "Pages may play videos and sound by themselves, without a click (off: only after a click on the page, as in Chrome). Takes effect when the browser next starts");
+            GraphicsCard = Config.Bind("Browser", "UseGraphicsCard", true, "The browser draws pages with the graphics card (off: with the processor, slower; the mod does that by itself, until the game closes, when the browser crashes right after starting). Takes effect when the browser starts");
             ActiveRange = Config.Bind("Browser", "ShowWithin", 25f, new ConfigDescription("A TV that is on shows its page while you are this close (metres); farther away its page closes", new AcceptableValueRange<float>(5f, 200f)));
             PointerSpeed = Config.Bind("Keys", "PointerSpeed", 10f, new ConfigDescription("How fast the mouse moves the pointer on a TV's page (the page's pixels for one unit of the game's mouse input)", new AcceptableValueRange<float>(0.5f, 60f)));
             UseRange = Config.Bind("Keys", "UseWithin", 4f, new ConfigDescription("How close to a TV you must be to use its keyboard (metres)", new AcceptableValueRange<float>(1f, 10f)));
