@@ -37,6 +37,15 @@ namespace TvBrowser
                 "painted", t?.Painted ?? 0, "tvVolume", tv.TvVolume, "cutoff", tv.Speaker != null ? tv.Speaker.Cutoff : 0f));
         }
 
+        /// Where the nearest TV stands, "x y z" (for a camera).
+        public static string Place()
+        {
+            var tv = Nearest();
+            if (tv == null) return "no screen";
+            var p = tv.transform.position;
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.000} {1:0.000} {2:0.000}", p.x, p.y, p.z);
+        }
+
         /// The game's item index of the TV (for the bridge's devspawn).
         public static string Item()
         {
