@@ -131,8 +131,8 @@ namespace RoadSigns
         }
 
         /// The intersection board at `foot`, its face toward `facing` (toward the driver approaching the junction).
-        /// frontFace is the picture the approaching driver reads (submesh 0, +z); backFace the other side.
-        public static GameObject BuildBoard(Vector3 foot, Vector3 facing, Texture frontFace, Texture backFace, SignLook look)
+        /// frontFace is the picture the approaching driver reads (submesh 0, +z); the back is bare metal.
+        public static GameObject BuildBoard(Vector3 foot, Vector3 facing, Texture frontFace)
         {
             Init();
             var go = new GameObject("RoadSign");
@@ -150,11 +150,11 @@ namespace RoadSigns
             plate.transform.SetParent(go.transform, false);
             plate.transform.localPosition = new Vector3(0, PlateY, PoleR + 0.02f);
             plate.AddComponent<MeshFilter>().sharedMesh = BoardMesh();
-            plate.AddComponent<MeshRenderer>().sharedMaterials = new[] { Face(frontFace), Face(backFace), _rim };
+            plate.AddComponent<MeshRenderer>().sharedMaterials = new[] { Face(frontFace), _rim, _rim };
             var box = plate.AddComponent<BoxCollider>();
             box.size = new Vector3(L, BoardH, T);
             var parts = go.AddComponent<SignParts>();
-            parts.Pictures.Add(frontFace as RenderTexture); parts.Pictures.Add(backFace as RenderTexture);
+            parts.Pictures.Add(frontFace as RenderTexture);
             return go;
         }
 
@@ -185,6 +185,70 @@ namespace RoadSigns
             plate.AddComponent<BoxCollider>().size = new Vector3(BigL, BigH, T);
             go.AddComponent<SignParts>().Pictures.Add(face as RenderTexture);
             return go;
+        }
+
+        /// A corner sign at `foot`, its face toward `facing`: the diamond and the speed plate under it on one pole.
+        public const float CornerH = 1.95f, CornerW = CornerH * SignArt.CornerWpx / SignArt.CornerHpx, CornerY = 2.15f;
+        public static GameObject BuildDiamond(Vector3 foot, Vector3 facing, Texture face)
+        {
+            Init();
+            var go = new GameObject("RoadSign");
+            go.transform.position = foot;
+            facing.y = 0; facing.Normalize();
+            go.transform.rotation = Quaternion.LookRotation(facing, Vector3.up);
+            float top = CornerY + CornerH * 0.3f, len = top + 1.5f;   // (its foot well in the ground on a slope)
+            var pole = Part("pole", go.transform, _cylinder, _metal);
+            pole.transform.localScale = new Vector3(PoleR * 2, len / 2, PoleR * 2);
+            pole.transform.localPosition = new Vector3(0, top - len / 2, 0);
+            var cap = pole.AddComponent<CapsuleCollider>(); cap.radius = 0.5f; cap.height = 2f;
+            var plate = new GameObject("plate");
+            plate.transform.SetParent(go.transform, false);
+            plate.transform.localPosition = new Vector3(0, CornerY, PoleR + T / 2 + 0.01f);
+            if (_diamond == null) _diamond = DiamondMesh();
+            plate.AddComponent<MeshFilter>().sharedMesh = _diamond;
+            plate.AddComponent<MeshRenderer>().sharedMaterials = new[] { Face(face), _rim };
+            plate.AddComponent<BoxCollider>().size = new Vector3(CornerW * 0.7f, CornerH, T);
+            go.AddComponent<SignParts>().Pictures.Add(face as RenderTexture);
+            return go;
+        }
+
+        static Mesh _diamond;
+        /// The two plates cut out of the picture: the diamond (corners a little cut) and the speed plate; front, back, edges.
+        static Mesh DiamondMesh()
+        {
+            float r = SignArt.CornerHalf, y = SignArt.CornerY, c = 0.05f * r, sw = SignArt.SpeedW, hz = T / 2;
+            var shapes = new[]
+            {
+                new[] { new Vector2(-c, y - r), new Vector2(c, y - r), new Vector2(r, y - c), new Vector2(r, y + c), new Vector2(c, y + r), new Vector2(-c, y + r), new Vector2(-r, y + c), new Vector2(-r, y - c) },
+                new[] { new Vector2(-sw, SignArt.SpeedBottom), new Vector2(sw, SignArt.SpeedBottom), new Vector2(sw, SignArt.SpeedTop), new Vector2(-sw, SignArt.SpeedTop) },
+            };
+            var v = new List<Vector3>(); var uv = new List<Vector2>(); var n = new List<Vector3>(); var front = new List<int>(); var rim = new List<int>();
+            foreach (var p in shapes)
+            {
+                for (int side = 0; side < 2; side++)
+                {
+                    int s0 = v.Count; float z = side == 0 ? hz : -hz;
+                    foreach (var q in p)
+                    {
+                        // (seen from +z, x runs to the reader's left: the picture's x is turned round)
+                        v.Add(new Vector3(-q.x * CornerH, q.y * CornerH, z)); n.Add(new Vector3(0, 0, side == 0 ? 1 : -1));
+                        uv.Add(new Vector2(q.x / (2 * r) + 0.5f, q.y + 0.5f));
+                    }
+                    var tris = side == 0 ? front : rim;
+                    for (int i = 1; i + 1 < p.Length; i++) { tris.Add(s0); tris.Add(side == 0 ? s0 + i + 1 : s0 + i); tris.Add(side == 0 ? s0 + i : s0 + i + 1); }
+                }
+                for (int i = 0; i < p.Length; i++)
+                {
+                    var a = p[i]; var b = p[(i + 1) % p.Length]; int s0 = v.Count; var o = new Vector3(-(b.y - a.y), -(b.x - a.x), 0).normalized;
+                    foreach (var q in new[] { a, b }) foreach (float z in new[] { hz, -hz }) { v.Add(new Vector3(-q.x * CornerH, q.y * CornerH, z)); n.Add(o); uv.Add(new Vector2(z > 0 ? 0 : 0.05f, q.x + q.y)); }
+                    rim.Add(s0); rim.Add(s0 + 1); rim.Add(s0 + 2); rim.Add(s0 + 1); rim.Add(s0 + 3); rim.Add(s0 + 2);
+                    rim.Add(s0); rim.Add(s0 + 2); rim.Add(s0 + 1); rim.Add(s0 + 1); rim.Add(s0 + 2); rim.Add(s0 + 3);
+                }
+            }
+            var mesh = new Mesh { name = "RoadSignDiamond" };
+            mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetUVs(0, uv);
+            mesh.subMeshCount = 2; mesh.SetTriangles(front, 0); mesh.SetTriangles(rim, 1); mesh.RecalculateBounds(); mesh.RecalculateTangents();
+            return mesh;
         }
 
         static Mesh _board, _bigBoard;

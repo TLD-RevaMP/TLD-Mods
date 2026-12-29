@@ -17,6 +17,11 @@ namespace TerrainChoice
         public const string LabelText = "Terrain";
         public static string LastReport = "";
 
+        /// The dropdown entry for the current choice: a picked add-on landscape, else the terrain mode.
+        public static int Value() =>
+            RevampLink.ChosenLandscape >= 0 ? Options.Length + RevampLink.ChosenLandscape :
+            Plugin.NewGameTerrain.Value == TerrainMode.OldTerrain04 ? (int)TerrainMode.OldTerrain : (int)Plugin.NewGameTerrain.Value;
+
         public static bool Inject(gamemodesettingsscript g, out TMP_Dropdown dropdown, out GameObject rowCopy)
         {
             dropdown = null; rowCopy = null;
@@ -38,7 +43,11 @@ namespace TerrainChoice
             ds.words = new int[0];
             ds.useDefInt = false;
             ds.dtype = dropdownsetting.dropdowntype.strings;
-            ds.stringWords = Options;
+            // RevaMP's add-on landscapes (e.g. Biomes) after our terrain modes: with this mod installed RevaMP shows no
+            // terrain row of its own, so this one offers them (2026-12-08)
+            var words = new List<string>(Options);
+            foreach (var l in RevampLink.Landscapes()) words.Add(l.Name);
+            ds.stringWords = words.ToArray();
             int labels = 0;
             foreach (var t in copy.GetComponentsInChildren<TMP_Text>(true))
                 if (!t.transform.IsChildOf(ds.dropdown.transform)) { t.text = LabelText; labels++; }
@@ -50,11 +59,13 @@ namespace TerrainChoice
             Object.Destroy(holder);
             string placed = Place(row as RectTransform, copy.transform as RectTransform, parent);
 
-            ds.SetValueWithoutNotify(Plugin.NewGameTerrain.Value == TerrainMode.OldTerrain04 ? (int)TerrainMode.OldTerrain : (int)Plugin.NewGameTerrain.Value);
+            ds.SetValueWithoutNotify(Value());
             ds.dropdown.onValueChanged.AddListener(v =>
             {
-                if (v >= 0 && v < Options.Length) Plugin.NewGameTerrain.Value = (TerrainMode)v;
-                Plugin.Log.LogInfo("New-game terrain set to " + MapTag.Label(Plugin.NewGameTerrain.Value));
+                if (v >= 0 && v < Options.Length) { RevampLink.ChooseLandscape(-1); Plugin.NewGameTerrain.Value = (TerrainMode)v; }
+                else if (v >= Options.Length) RevampLink.ChooseLandscape(v - Options.Length);
+                Plugin.Log.LogInfo("New-game terrain set to " + (RevampLink.ChosenLandscape >= 0 ? RevampLink.Landscapes()[RevampLink.ChosenLandscape].Name + " (" : "") +
+                                   MapTag.Label(Plugin.NewGameTerrain.Value) + (RevampLink.ChosenLandscape >= 0 ? ")" : ""));
             });
             dropdown = ds.dropdown; rowCopy = copy; LastCopy = copy;
             LastReport = "row '" + Path(row) + "' copied below the biome row (" + placed + ", " + labels + " label(s))";
