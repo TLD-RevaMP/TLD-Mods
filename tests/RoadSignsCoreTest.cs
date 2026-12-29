@@ -224,6 +224,37 @@ static class RoadSignsCoreTest
         Check(Advance.Best(new[] { (true, 1.2), (false, 9.0), (true, 7.8), (true, -3.0) }) == 2 && Advance.Best(new[] { (false, 9.0), (true, -1.0), (true, double.NaN) }) == -1,
               "the best shortcut saves the most of those ahead; none when nothing ahead saves");
 
+        // corner signs: courses made of straights and arcs (length or radius, degrees; right: +), a point every 10 m
+        static List<double> Course(params (double m, double deg)[] parts)
+        {
+            var o = new List<double> { 0, 0 }; double x = 0, z = 0, h = 0;
+            foreach (var (m, deg) in parts)
+            {
+                double len = deg == 0 ? m : m * Math.Abs(deg) * Math.PI / 180; int n = (int)Math.Max(1, Math.Round(len / 10));
+                for (int k = 0; k < n; k++) { double t = deg * Math.PI / 180 / n; h += t / 2; x += Math.Sin(h) * len / n; z += Math.Cos(h) * len / n; h += t / 2; o.Add(x); o.Add(z); }
+            }
+            return o;
+        }
+        string Say(List<Corner> l) => string.Join(", ", l.ConvertAll(c => $"{c.Kind} {c.Side} {c.Kmh} at {c.Start:F0}-{c.End:F0} r{c.Radius:F0} {c.TurnDeg:F0}"));
+        Check(Corners.Find(Course((2000, 0))).Count == 0, "a straight road gets no corner sign");
+        Check(Corners.Find(Course((500, 0), (400, 60), (500, 0))).Count == 0, "nor does a wide bend (400 m)");
+        Check(Corners.Find(Course((500, 0), (60, 15), (500, 0))).Count == 0, "nor a tight one that hardly turns");
+        var co = Corners.Find(Course((500, 0), (100, 50), (500, 0)));
+        Check(co.Count == 1 && co[0].Kind == CornerKind.Curve && co[0].Side == 1 && co[0].Kmh is 60 or 70 && Math.Abs(co[0].Start - 500) < 25, "a bend of 100 m to the right: " + Say(co));
+        co = Corners.Find(Course((500, 0), (50, -90), (500, 0)));
+        Check(co.Count == 1 && co[0].Kind == CornerKind.Sharp && co[0].Side == -1 && co[0].Kmh is 40 or 50, "a sharp left: " + Say(co));
+        co = Corners.Find(Course((500, 0), (25, 170), (500, 0)));
+        Check(co.Count == 1 && co[0].Kind == CornerKind.Hairpin && co[0].Kmh is 30 or 40, "a hairpin: " + Say(co));
+        co = Corners.Find(Course((500, 0), (60, 60), (40, 0), (60, -60), (500, 0)));
+        Check(co.Count == 1 && co[0].Kind == CornerKind.Reverse && co[0].Side == 1, "right, then left at once: one sign: " + Say(co));
+        co = Corners.Find(Course((500, 0), (60, 60), (40, 0), (60, -60), (40, 0), (60, 60), (500, 0)));
+        Check(co.Count == 1 && co[0].Kind == CornerKind.Winding && co[0].Bends == 3, "three in a row: a winding road: " + Say(co));
+        co = Corners.Find(Course((500, 0), (60, 60), (200, 0), (60, -60), (500, 0)));
+        Check(co.Count == 2 && Near(Corners.SignAt(co, 0, 130, 45), co[0].Start - 130) && Corners.SignAt(co, 1, 130, 45) >= co[1].Start - 130 && Corners.SignAt(co, 1, 130, 45) > co[0].End, "two apart: a sign each, the second's after the first bend: " + Say(co));
+        var cb = Course((500, 0), (100, 50), (500, 0)); var cr = new List<double>(); for (int k = cb.Count - 2; k >= 0; k -= 2) { cr.Add(cb[k]); cr.Add(cb[k + 1]); }
+        co = Corners.Find(cr); Check(co.Count == 1 && co[0].Side == -1, "driven the other way the right bend is a left one");
+        Check(Corners.Point(cb, 250, out double cpx, out double cpz, out double cdx, out double cdz) && Near(cpx, 0) && Near(cpz, 250) && Near(cdz, 1), "a point along the course");
+
         Console.WriteLine($"Road signs core: {checks - fails} of {checks} checks passed");
         return fails == 0 ? 0 : 1;
     }

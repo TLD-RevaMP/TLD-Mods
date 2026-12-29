@@ -24,15 +24,20 @@ namespace RoadSigns
         /// outgoing arm toward Route 1 (-1 left, 0 straight, +1 right), Length is the km back to Route 1.
         public bool Junction;
         public int Turn;
+        /// An intersection sign's arrow points this way (degrees, + right, to the nearest 15): with five roads meeting,
+        /// "right" alone was two of them (a player's picture, 2026-12-24).
+        public int Deg;
         /// The big sign on the main road before an intersection: its side roads (each with its Turn, and Loop when it comes
         /// back behind the reader), the best shortcut among them (index, -1 none), and how far ahead they are.
         public SignModel[] Roads;
         public int Best = -1, AheadM;
+        /// A corner sign: a yellow diamond with the corner's shape, the speed on a plate under it.
+        public Core.Corner Corner;
 
         public static SignModel JunctionFrom(double backM, double turnDeg)
         {
             int turn = turnDeg > 15.0 ? 1 : turnDeg < -15.0 ? -1 : 0;
-            return new SignModel { Junction = true, Route = "1", End = RouteEnd.Rejoins, Length = backM / 1000.0, Turn = turn };
+            return new SignModel { Junction = true, Route = "1", End = RouteEnd.Rejoins, Length = backM / 1000.0, Turn = turn, Deg = Mathf.Clamp((int)Math.Round(turnDeg / 15.0) * 15, -150, 150) };
         }
 
         public static SignModel From(Walk w, string route, string endsAt)
@@ -62,6 +67,9 @@ namespace RoadSigns
         public const float Aspect = Wpx / (float)Hpx, Tip = 0.42f;   // Tip: the arrow tip's length (plate heights)
         /// The big sign's picture (SignPost.BigL by BigH).
         public const int BigWpx = 960, BigHpx = 600;
+        /// The corner sign's (SignPost.CornerW by CornerH): the diamond fills its width, the speed plate stands under it.
+        public const int CornerWpx = 320, CornerHpx = 448;
+        public const float CornerHalf = CornerWpx / (float)CornerHpx / 2f, CornerY = 0.5f - CornerHalf, SpeedW = 0.19f, SpeedTop = -0.24f, SpeedBottom = -0.49f;
         const int Layer = 31;
         static Font _font;
         static Material _shapeMat;
@@ -116,6 +124,7 @@ namespace RoadSigns
                     new SignModel { Route = "27", End = Core.RouteEnd.NoReturn, Length = 41, Turn = -1 } } },
                 SignModel.JunctionFrom(2600, -90), SignModel.JunctionFrom(2600, 0), SignModel.JunctionFrom(2600, 90),
             };
+            foreach (Core.CornerKind ck in Enum.GetValues(typeof(Core.CornerKind))) Release(Render(new SignModel { Corner = new Core.Corner { Kind = ck, Side = 1, Kmh = 50 } }, SignLook.White));
             foreach (var k in kinds) foreach (SignLook look in Enum.GetValues(typeof(SignLook))) Release(Render(k, look));
             var m = kinds[0];
             var mj = kinds[kinds.Length - 1];
@@ -124,7 +133,7 @@ namespace RoadSigns
                 var rt = Render(m, look);
                 var rtj = Render(mj, look);
                 var post = SignPost.Build(new Vector3(0, -30000, 0), Vector3.forward, rt, rt, look);
-                var board = SignPost.BuildBoard(new Vector3(4, -30000, 0), Vector3.back, rtj, rtj, look);
+                var board = SignPost.BuildBoard(new Vector3(4, -30000, 0), Vector3.back, rtj);
                 var big = SignPost.BuildBig(new Vector3(0, -30000, 3), Vector3.back, Render(kinds[6], look));
                 var cam = new GameObject("RoadSignsWarm").AddComponent<Camera>();
                 var small = new RenderTexture(64, 64, 16);
@@ -157,9 +166,9 @@ namespace RoadSigns
         public static int Keep = 48;
         public static long Drawn, Reused;
 
-        static string Key(SignModel m, SignLook look) => m.Roads != null
+        static string Key(SignModel m, SignLook look) => m.Corner != null ? "corner|" + m.Corner.Kind + "|" + m.Corner.Side + "|" + m.Corner.Kmh : m.Roads != null
             ? "big|" + m.AheadM + "|" + m.Best + "|" + string.Join("/", Array.ConvertAll(m.Roads, r => Key(r, look)))
-            : string.Join("|", look, m.Junction, m.Turn, m.Route, m.End,
+            : string.Join("|", look, m.Junction, m.Turn, m.Deg, m.Route, m.End,
             m.Length.ToString("F1"), m.NextJunction.ToString("F1"), m.Saving.ToString("F1"), m.EndsAt, m.Fuel, m.Shops, m.Workshops, m.Houses, m.Water, m.Loop);
 
         /// The picture for this plate face, drawn now or the one already drawn for the same content. Give it back with
@@ -251,7 +260,7 @@ namespace RoadSigns
             Rig();
             // what shows the way along or back to Route 1 is green, as the main road's signs are; a side road's own is white
             var col = Palette(m.Junction || m.Roads != null ? SignLook.Green : look);
-            int pw = m.Roads != null ? BigWpx : Wpx, ph = m.Roads != null ? BigHpx : Hpx;
+            int pw = m.Corner != null ? CornerWpx : m.Roads != null ? BigWpx : Wpx, ph = m.Corner != null ? CornerHpx : m.Roads != null ? BigHpx : Hpx;
             _cam.aspect = pw / (float)ph;
             Weather.Lay(_cam.aspect, Core.Wear.Seed(Key(m, look)));
             var rt = new RenderTexture(pw, ph, 16, RenderTextureFormat.ARGB32) { name = "RoadSign", useMipMap = true, autoGenerateMips = true, antiAliasing = 2,
@@ -259,6 +268,7 @@ namespace RoadSigns
             rt.Create();
             var d = new Draw { Hole = col.Plate };
             if (m.Roads != null) { Big(d, m, col, rt); return rt; }
+            if (m.Corner != null) { CornerFace(d, m.Corner, rt); return rt; }
             float hx = Aspect / 2f;
             // the plate's body: a border colour frame, the plate colour inset (its arrow tip, the plate colour inside a
             // border, is SignPost's); the content reads left to right on both faces, as a real fingerpost's
@@ -273,7 +283,7 @@ namespace RoadSigns
                 float jy = 0.18f;
                 float jw = Shield(d, x0, jy, "1", col, texts, 1.25f);
                 float jx = x0 + jw + 0.14f;
-                d.TurnArrow(jx + 0.16f, jy, 0.32f, col.Ink, m.Turn);
+                d.WayArrow(jx + 0.16f, jy, 0.32f, col.Ink, m.Deg);
                 jx += 0.44f;
                 texts.Add((Km(m.Length) + " km", jx, jy, 0.26f, col.Ink, TextAnchor.MiddleLeft));
                 texts.Add(("ROUTE 1", x0 + 0.06f, -0.20f, 0.20f, col.Ink, TextAnchor.MiddleLeft));
@@ -421,6 +431,47 @@ namespace RoadSigns
             _cam.targetTexture = rt;
             _cam.Render();
             _cam.targetTexture = null;
+        }
+
+        /// The corner sign: the yellow diamond with a black edge line and the corner's arrow, the speed on its own plate.
+        static void CornerFace(Draw d, Core.Corner c, RenderTexture rt)
+        {
+            var yellow = new Color(0.80f, 0.60f, 0.13f); var ink = new Color(0.08f, 0.075f, 0.07f);
+            float r = CornerHalf, y = CornerY;
+            d.Rect(-r, -0.5f, r, 0.5f, yellow);
+            void Diamond(float k, Color col) => d.Poly(col, new Vector2(0, y - k), new Vector2(k, y), new Vector2(0, y + k), new Vector2(-k, y));
+            Diamond(r * 0.95f, ink); Diamond(r * 0.89f, yellow);
+            // the arrow as the driver goes: up from the foot, its shape drawn for a right-hander, mirrored for a left one
+            Vector2[] way;
+            Vector2[] Arc(float cx, float cy, float rad, float from, float to, int n)
+            {
+                var a = new Vector2[n + 1];
+                for (int i = 0; i <= n; i++) { float t = Mathf.Deg2Rad * Mathf.Lerp(from, to, i / (float)n); a[i] = new Vector2(cx + Mathf.Cos(t) * rad, cy + Mathf.Sin(t) * rad); }
+                return a;
+            }
+            var l = new List<Vector2>();
+            switch (c.Kind)
+            {
+                case Core.CornerKind.Sharp: l.Add(new Vector2(-0.35f, -0.52f)); l.Add(new Vector2(-0.35f, 0.02f)); l.AddRange(Arc(-0.23f, 0.02f, 0.12f, 180, 90, 5)); l.Add(new Vector2(0.2f, 0.14f)); break;
+                case Core.CornerKind.Hairpin: l.Add(new Vector2(-0.24f, -0.52f)); l.AddRange(Arc(0f, 0.18f, 0.24f, 180, 0, 12)); l.Add(new Vector2(0.24f, -0.04f)); break;
+                case Core.CornerKind.Reverse: l.Add(new Vector2(-0.2f, -0.55f)); l.AddRange(Arc(0f, -0.28f, 0.2f, 180, 90, 5)); l.AddRange(Arc(0f, 0.12f, 0.2f, 270, 360, 5)); l.Add(new Vector2(0.2f, 0.24f)); break;
+                case Core.CornerKind.Winding:
+                    for (int i = 0; i <= 24; i++) { float t = i / 24f; l.Add(new Vector2(-Mathf.Cos(t * Mathf.PI * 3f) * 0.17f, Mathf.Lerp(-0.55f, 0.3f, t))); }
+                    break;
+                default: l.Add(new Vector2(-0.2f, -0.52f)); l.Add(new Vector2(-0.2f, -0.2f)); l.AddRange(Arc(0.3f, -0.2f, 0.5f, 180, 128, 7)); break;
+            }
+            way = l.ToArray();
+            float s = c.Side < 0 ? -1 : 1, w = 0.15f * r;
+            for (int i = 0; i < way.Length; i++) way[i] = new Vector2(way[i].x * s * r, y + way[i].y * r);
+            for (int i = 1; i < way.Length; i++) { d.Line(way[i - 1], way[i], w, ink); if (i + 1 < way.Length) d.Disc(way[i].x, way[i].y, w / 2, ink, 10); }
+            var tip = way[way.Length - 1]; var dir = (tip - way[way.Length - 2]).normalized; var side = new Vector2(-dir.y, dir.x);
+            d.Poly(ink, tip - side * w * 1.35f, tip + dir * w * 2f, tip + side * w * 1.35f);
+            d.Rect(-SpeedW, SpeedBottom, SpeedW, SpeedTop, ink);
+            const float e = 0.012f;
+            d.Rect(-SpeedW + e, SpeedBottom + e, SpeedW - e, SpeedTop - e, yellow);
+            d.Fill(_shapes);
+            Emit(new List<(string s, float x, float y, float h, Color c, TextAnchor a)> { (c.Kmh.ToString(CultureInfo.InvariantCulture), 0, (SpeedTop + SpeedBottom) / 2, 0.15f, ink, TextAnchor.MiddleCenter) });
+            _cam.backgroundColor = yellow; _cam.targetTexture = rt; _cam.Render(); _cam.targetTexture = null;
         }
 
         /// A text height of at most h whose `chars` characters fit in `width` (the bold font is about 0.8 of its height wide).
@@ -590,6 +641,19 @@ namespace RoadSigns
                 var e = pts[pts.Count - 1];
                 Poly(c, new Vector2(e.x - dir * s * 0.05f, e.y + s * 0.31f), new Vector2(e.x - dir * s * 0.05f, e.y - s * 0.31f), new Vector2(e.x + dir * s * 0.38f, e.y));
             }
+            /// The road one comes in on, from below to the middle, and an arrow out of it `deg` degrees right of straight on.
+            public void WayArrow(float x, float y, float s, Color c, int deg)
+            {
+                float a = deg * Mathf.Deg2Rad, w = s * 0.2f;
+                var mid = new Vector2(x - Mathf.Sin(a) * s * 0.18f, y - s * 0.06f);
+                var dir = new Vector2(Mathf.Sin(a), Mathf.Cos(a)); var side = new Vector2(dir.y, -dir.x);
+                // (a sharp turn back: its arrow is clear of the road in)
+                Line(new Vector2(mid.x, y - s * 0.55f), mid, w, c);
+                var neck = mid + dir * s * 0.3f;
+                Line(mid - dir * w * 0.3f, neck + dir * s * 0.02f, w, c);
+                Poly(c, neck - side * s * 0.29f, neck + dir * s * 0.36f, neck + side * s * 0.29f);
+            }
+
             /// The "no through road" sign: a white square, a road ending at a red bar.
             public void NoThrough(float x, float y, float s, Colors col)
             {

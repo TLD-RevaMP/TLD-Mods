@@ -241,7 +241,7 @@ namespace RoadSigns
             if (s.Step == 1) { s.Left = SignArt.Render(Face(s, true), Look); s.Step = 2; Clock(1, t0); return false; }
             if (s.Step == 2)
             {
-                if (s.Kind == SignKind.Big) { s.Step = 3; return false; }   // its back is bare
+                if (s.Kind != SignKind.Mouth) { s.Step = 3; return false; }   // their backs are bare
                 long drawn = SignArt.Drawn;
                 s.Right = SignArt.Render(Face(s, false), Look);
                 s.Step = 3; Clock(1, t0);
@@ -251,7 +251,7 @@ namespace RoadSigns
             {
                 var pos = mainscript.UnityPosFromGlobal(new Vector3d(s.Gx, s.Gy, s.Gz));
                 s.Go = s.Kind == SignKind.Big ? SignPost.BuildBig(pos, s.FaceDir, s.Left) : s.Kind == SignKind.Junction
-                    ? SignPost.BuildBoard(pos, s.FaceDir, s.Left, s.Right, Look)
+                    ? SignPost.BuildBoard(pos, s.FaceDir, s.Left)
                     : SignPost.Build(pos, s.Dir, s.Left, s.Right, Look);
                 s.Plate = s.Go.transform.Find("plate")?.GetComponent<Renderer>();
                 s.Left = s.Right = null; s.Step = 0; s.Why = "built";
@@ -269,13 +269,9 @@ namespace RoadSigns
         {
             var m = s.Model;
             if (s.Kind == SignKind.Big) return m;
-            if (s.Kind == SignKind.Junction)
-            {
-                // the front (+z) face is read by the driver approaching the junction; the back face mirrors the turn
-                if (leftOfWayIn || m.Turn == 0) return m;
-                var b = (SignModel)m.Clone(); b.Turn = -m.Turn;
-                return b;
-            }
+            // an intersection board speaks to the driver coming up to it alone. (Its back had the same with the arrow
+            // mirrored: at a junction of five roads four boards could be read from one spot, three of them wrong there.)
+            if (s.Kind == SignKind.Junction) return m;
             if (m.End != RouteEnd.Rejoins || s.Walk.Route1Dir == 0) return m;
             // the main road's direction at the mouth, the way its links run (A to B)
             Link fwd = null, back = null;
@@ -474,7 +470,7 @@ namespace RoadSigns
             return false;
         }
 
-        static bool Ground(double x, double z, out double y)
+        internal static bool Ground(double x, double z, out double y)
         {
             y = 0;
             var up = mainscript.UnityPosFromGlobal(new Vector3d(x, 0, z));
@@ -484,7 +480,7 @@ namespace RoadSigns
         }
 
         /// The distance from (x, z) to link l.
-        static double PathDist(Link l, double x, double z)
+        internal static double PathDist(Link l, double x, double z)
         {
             double best = double.MaxValue;
             var p = l.Path;
@@ -594,6 +590,9 @@ namespace RoadSigns
             }
             return false;
         }
+
+        /// A route sign, a direction board or a big sign this close.
+        internal static bool NearAny(double x, double z, double tol) => NearOtherSign(null, x, z, tol);
 
         /// Whether a main-road mouth sign would stand this close (a junction just off the main road must not overlap it).
         static bool NearMouthSign(double x, double z, double tol)

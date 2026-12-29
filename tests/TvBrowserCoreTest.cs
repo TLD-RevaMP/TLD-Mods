@@ -25,6 +25,7 @@ static class TvBrowserCoreTest
         Unpacking();
         PictureMemory();
         Sound_();
+        Mending();
         Console.WriteLine("TV Browser core: " + checks + " checks passed");
         return 0;
     }
@@ -421,6 +422,72 @@ static class TvBrowserCoreTest
         Check(Json.Parse("{\"a\":") == null && Json.Parse("[1,2") == null && Json.Parse("nope") == null && Json.Parse("{\"a\":1} x") == null, "broken JSON is null, never an exception");
         var deep = new string('[', 500) + new string(']', 500);
         Check(Json.Parse(deep) == null, "too deep is refused");
+    }
+
+    // the browser closed by itself: what is tried, what the log says, and damaged files
+    static void Mending()
+    {
+        var W = Recovery.Files.Whole; var D = Recovery.Files.Damaged; var U = Recovery.Files.Unknown;
+        var r = new Recovery();
+        Check(r.Next(W, 1f, 100f) == Recovery.Step.WithoutGraphicsCard && r.NoGraphicsCard, "closed right away: without the graphics card");
+        Check(r.Next(W, 1f, 110f) == Recovery.Step.GiveUp, "whole files, and still: no more tries");
+        r.Retry();
+        Check(!r.NoGraphicsCard && r.Next(W, 1f, 200f) == Recovery.Step.WithoutGraphicsCard, "the player's own retry starts over");
+        r = new Recovery();
+        Check(r.Next(U, 1f, 0f) == Recovery.Step.WithoutGraphicsCard && r.Next(U, 1f, 9f) == Recovery.Step.Replace, "files never listed: downloaded again once");
+        Check(r.Next(W, 1f, 99f) == Recovery.Step.GiveUp, "and then no more");
+        r.Retry(); r.Next(U, 1f, 100f);
+        Check(r.Next(U, 1f, 110f) == Recovery.Step.GiveUp, "a retry doesn't download it a second time");
+        r = new Recovery();
+        Check(r.Next(D, 0f, 0f) == Recovery.Step.Replace && !r.NoGraphicsCard && r.Next(D, 0f, 50f) == Recovery.Step.GiveUp, "damaged: downloaded again, once");
+        r = new Recovery();
+        Check(r.Next(W, 500f, 500f) == Recovery.Step.Again && !r.NoGraphicsCard, "after a long run: just again");
+        Check(r.Next(W, 300f, 900f) == Recovery.Step.WithoutGraphicsCard, "again soon after: without the graphics card");
+        r = new Recovery(); r.Next(W, 500f, 500f);
+        Check(r.Next(W, 1500f, 2100f) == Recovery.Step.Again, "a rare one is just started again");
+
+        Check(Recovery.Exit(unchecked((int)0xC0000005)).Contains("crashed") && Recovery.Exit(unchecked((int)0xC0000005)).Contains("0xC0000005"), "a crash's exit code");
+        Check(Recovery.GraphicsPart(new[] { "x", "[1:2:ERROR:gpu_process_host.cc:1044] GPU process exited unexpectedly: exit_code=-1073741515" }) != null, "the graphics part without its files is recognised");
+        Check(Recovery.GraphicsPart(new[] { "GPU process exited unexpectedly: exit_code=-1073741819", "exit_code=-1073741515" }) == null, "other ends of it are not");
+        Check(SandboxAccess.Arguments("D:\\Steam Library\\The Long Drive\\x\\") == "\"D:\\Steam Library\\The Long Drive\\x\" /grant \"*S-1-15-2-2:(OI)(CI)(RX)\" \"*S-1-15-2-1:(OI)(CI)(RX)\" /T /C /Q",
+              "icacls gets a path with spaces, no backslash before the quote: " + SandboxAccess.Arguments("D:\\Steam Library\\The Long Drive\\x\\"));
+        Check(SandboxAccess.Allow("/tmp", "/no/such/icacls") != null, "no icacls: a reason, no exception");
+        Check(Recovery.Exit(77) == "exit code 77" && Recovery.Exit(unchecked((int)0xC0001234)) == "exit code 0xC0001234", "other exit codes");
+        Check(Recovery.Clean("at https://user:pw@example.com/a?token=1 in C:\\Users\\Some One\\x.dll and /home/someone/y") ==
+              "at https://example.com/... in C:\\Users\\...\\x.dll and /home/.../y", "no addresses or names: " + Recovery.Clean("at https://user:pw@example.com/a?token=1 in C:\\Users\\Some One\\x.dll and /home/someone/y"));
+        var tail = Recovery.Tail("one\r\n\r\ntwo\nthree\n" + new string('x', 400), 3);
+        Check(tail.Count == 3 && tail[0] == "two" && tail[2].Length == 303, "the log's last lines");
+
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "tvb-mend-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(dir, "locales"));
+        try
+        {
+            var names = new[] { "libcef.dll", "locales/en-US.pak" };
+            var lines = new List<string>();
+            foreach (var n in names)
+            {
+                var b = System.Text.Encoding.ASCII.GetBytes("the file " + n);
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, n), b);
+                lines.Add(Recovery.Line(n, b.Length, System.Security.Cryptography.SHA256.HashData(b)));
+            }
+            string what, list = System.IO.Path.Combine(dir, Recovery.ListName), pak = System.IO.Path.Combine(dir, names[1]);
+            Check(Recovery.Check(dir, names, true, out what) == U, "no list: unknown");
+            System.IO.File.WriteAllLines(list, lines);
+            Check(Recovery.Check(dir, names, true, out what) == W && what == null, "as unpacked");
+            var good = System.IO.File.ReadAllBytes(pak); var bad = (byte[])good.Clone(); bad[3] ^= 1;
+            System.IO.File.WriteAllBytes(pak, bad);
+            Check(Recovery.Check(dir, names, false, out what) == W, "the quick check only sees sizes");
+            Check(Recovery.Check(dir, names, true, out what) == D && what == "locales/en-US.pak was changed", "a changed byte: " + what);
+            System.IO.File.WriteAllBytes(pak, new byte[2]);
+            Check(Recovery.Check(dir, names, false, out what) == D && what.Contains("wrong size"), "a wrong size: " + what);
+            System.IO.File.Delete(pak);
+            Check(Recovery.Check(dir, names, false, out what) == D && what == "locales/en-US.pak is missing", "a missing file: " + what);
+            System.IO.File.Delete(list);
+            Check(Recovery.Check(dir, names, false, out what) == D, "missing, without a list too");
+            System.IO.File.WriteAllBytes(pak, good); System.IO.File.WriteAllText(list, "nonsense");
+            Check(Recovery.Check(dir, names, true, out what) == U, "a broken list: unknown");
+        }
+        finally { System.IO.Directory.Delete(dir, true); }
     }
 }
 

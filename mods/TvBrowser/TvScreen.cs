@@ -186,6 +186,9 @@ namespace TvBrowser
                 }
                 return;
             }
+            // a new page of the driver's own (the keyboard was taken before the browser ran, or the browser closed and was
+            // started again): it goes where the TV is, as anyone's; without this it stays blank
+            if (!_followed) { Tab.Navigate(url); Navigations++; }
             _followed = true; _followedUrl = url; _followedSeq = seq;
             // the driver's page went somewhere by itself (a link, a form, a redirect, back): the others follow
             if (!Tab.Home && Tab.Url != _reportedUrl)
