@@ -8,7 +8,7 @@ per model (the DH-1 ice blue, the DH-2 Wide green, the RX Pro amber), one blocky
 be touched, inverse for what is on, a dither under the crosshair; videos keep their own colours. It has three tabs down
 the driver's side: the radio, YouTube with a queue, and navigation (a map of the roads around the car and the road
 ahead, from 60 m out to 100 km, and the km driven in this game as the game counts it for the save: in a session the
-host's, for everyone). A unit can also be glued anywhere in the car, like any item. In a session, everyone in or near the car sees the same video at the same moment,
+host's, for everyone, which grows while the host is the one driving). A unit can also be glued anywhere in the car, like any item. In a session, everyone in or near the car sees the same video at the same moment,
 and the same screen: whoever switches to RADIO, MEDIA or NAV, zooms the map, or opens + ADD, types in its bar,
 searches or pages the results does it for everyone (the radio itself is shared by the game). What a player is in the
 middle of stays their own: the queue list, TV, BIG.
