@@ -3,7 +3,7 @@
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems><LangVersion>latest</LangVersion><NoWarn>CS8981;CS0649;CS0169;CS0414</NoWarn><AssemblyName>tvrecovery</AssemblyName></PropertyGroup>
   <ItemGroup>
     <Compile Include="TvBrowserRecoveryTest.cs" />
-    <Compile Include="../mods/TvBrowser/Browser.cs;../mods/TvBrowser/Recovery.cs;../mods/TvBrowser/Cdp.cs;../mods/TvBrowser/Tab.cs;../mods/TvBrowser/Pictures.cs" />
+    <Compile Include="../mods/TvBrowser/Browser.cs;../mods/TvBrowser/Recovery.cs;../mods/TvBrowser/SandboxAccess.cs;../mods/TvBrowser/Cdp.cs;../mods/TvBrowser/Tab.cs;../mods/TvBrowser/Pictures.cs" />
     <Compile Include="../mods/TvBrowser/Core.cs;../mods/TvBrowser/Json.cs;../mods/TvBrowser/PageInput.cs;../mods/TvBrowser/Pages.cs;../mods/TvBrowser/Bzip2.cs;../mods/TvBrowser/Tar.cs;../mods/TvBrowser/Sound.cs" />
     <Compile Include="$(RevampDir)/src/TLDRevamp.Multiplayer/Records.cs" />
     <EmbeddedResource Include="../mods/TvBrowser/Host/linux-x64/*" LogicalName="host.%(Filename)%(Extension)" WithCulture="false" />

@@ -447,6 +447,11 @@ static class TvBrowserCoreTest
         Check(r.Next(W, 1500f, 2100f) == Recovery.Step.Again, "a rare one is just started again");
 
         Check(Recovery.Exit(unchecked((int)0xC0000005)).Contains("crashed") && Recovery.Exit(unchecked((int)0xC0000005)).Contains("0xC0000005"), "a crash's exit code");
+        Check(Recovery.GraphicsPart(new[] { "x", "[1:2:ERROR:gpu_process_host.cc:1044] GPU process exited unexpectedly: exit_code=-1073741515" }) != null, "the graphics part without its files is recognised");
+        Check(Recovery.GraphicsPart(new[] { "GPU process exited unexpectedly: exit_code=-1073741819", "exit_code=-1073741515" }) == null, "other ends of it are not");
+        Check(SandboxAccess.Arguments("D:\\Steam Library\\The Long Drive\\x\\") == "\"D:\\Steam Library\\The Long Drive\\x\" /grant \"*S-1-15-2-2:(OI)(CI)(RX)\" \"*S-1-15-2-1:(OI)(CI)(RX)\" /T /C /Q",
+              "icacls gets a path with spaces, no backslash before the quote: " + SandboxAccess.Arguments("D:\\Steam Library\\The Long Drive\\x\\"));
+        Check(SandboxAccess.Allow("/tmp", "/no/such/icacls") != null, "no icacls: a reason, no exception");
         Check(Recovery.Exit(77) == "exit code 77" && Recovery.Exit(unchecked((int)0xC0001234)) == "exit code 0xC0001234", "other exit codes");
         Check(Recovery.Clean("at https://user:pw@example.com/a?token=1 in C:\\Users\\Some One\\x.dll and /home/someone/y") ==
               "at https://example.com/... in C:\\Users\\...\\x.dll and /home/.../y", "no addresses or names: " + Recovery.Clean("at https://user:pw@example.com/a?token=1 in C:\\Users\\Some One\\x.dll and /home/someone/y"));

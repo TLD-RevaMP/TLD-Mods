@@ -325,7 +325,7 @@ namespace TvBrowser
                 try { files = CheckFiles(true, out wrong); } catch (Exception e) { wrong = "its files couldn't be read: " + e.Message; }
                 Main.Enqueue(() =>
                 {
-                    string reason = why + (exit != null ? ": " + exit : "") + (wrong != null ? "; " + wrong : "");
+                    string reason = why + (exit != null ? ": " + exit : "") + (Recovery.GraphicsPart(tail) is var part && part != null ? "; " + part : "") + (wrong != null ? "; " + wrong : "");
                     var log = Plugin.Log;
                     log.LogWarning($"TV browser: {reason} (after {ran:0} s, {(card ? "with" : "without")} the graphics card; its files: {files.ToString().ToLowerInvariant()})");
                     log.LogWarning($"TV browser: TV Browser {Plugin.Version}, {(Linux ? "Linux" : "Windows")} build, {Recovery.Clean(system)}");
@@ -455,6 +455,9 @@ namespace TvBrowser
                 }
                 else
                 {
+                    // before every start: the browser of someone who already has it lacks it too
+                    string refused = SandboxAccess.Allow(ProgramDir);
+                    Plugin.Log.LogInfo("TV browser: its folder is " + (refused == null ? "open to Chromium's sandbox" : "maybe not open to Chromium's sandbox: " + Recovery.Clean(refused)));
                     args += " --user-data-dir=" + Quote(profile) + " --log-file=" + Quote(LogFile) + (UnderWine ? " --no-sandbox" : "");
                     _proc = Process.Start(new ProcessStartInfo(Path.Combine(ProgramDir, "tvbrowser-host.exe"), args)
                                           { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = ProgramDir });

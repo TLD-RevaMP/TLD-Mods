@@ -88,6 +88,16 @@ namespace TvBrowser
             return all;
         }
 
+        /// Chromium's graphics process couldn't load its files or was denied them: its sandbox has no right to read the
+        /// browser's folder (SandboxAccess). In words, or null.
+        public static string GraphicsPart(IEnumerable<string> tail)
+        {
+            foreach (var l in tail)
+                if (l.Contains("GPU process exited") && (l.Contains("exit_code=-1073741515") || l.Contains("exit_code=-1073741790")))
+                    return "Windows didn't let its graphics part read the browser's folder";
+            return null;
+        }
+
         internal static string Clean(string s)
         {
             s = Regex.Replace(s, @"(https?://)(?:[^\s/@""']*@)?([^\s/?#""']+)[^\s""']*", "$1$2/...");

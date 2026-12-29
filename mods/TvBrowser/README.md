@@ -32,7 +32,9 @@ off-screen by a normal Chromium, not a headless one, so sites see an ordinary br
 - **Under Proton**: CEF's Linux build (about 320 MB to download, 330 MB unpacked: only what the browser needs, and its
   1.2 GB of debugging data left out). It runs outside Wine.
 - **On Windows**: CEF's Windows build (about 170 MB to download, 360 MB unpacked), sandboxed like Chrome: CEF's
-  `bootstrap.exe`, as `tvbrowser-host.exe`, sets up Chromium's sandbox and then loads `tvbrowser-host.dll`.
+  `bootstrap.exe`, as `tvbrowser-host.exe`, sets up Chromium's sandbox and then loads `tvbrowser-host.dll`. The sandbox may
+  only read folders open to "all restricted application packages", which a Steam library outside Program Files isn't, so
+  the mod gives the browser's own folder that right (read and run, with Windows' `icacls`) before it starts it.
 
 The start page has links to a few sites to begin with.
 
