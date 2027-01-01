@@ -77,5 +77,15 @@ namespace CarTrailer
         /// The use script's yRot (0 = tailgate closed straight up, 90 = horizontal) at that down angle.
         public static float OpenAngleForGround(float hingeHeight, float length, float groundSlopeDownDeg)
             => 90f + DownAngleForGround(hingeHeight, length, groundSlopeDownDeg);
+
+        /// How far down the use script may turn the ramp: to the ground, but never less than it is open already (the
+        /// use script clamps to this, so a lower limit would lift a ramp the player has let go).
+        public static float MaxOpen(float groundLimit, float current, float travel)
+            => Math.Min(travel, Math.Max(groundLimit, current));
+
+        /// A ramp whose tip is this far under the ground it should rest on: no settling of the trailer does that.
+        public const float BuriedM = 0.15f;
+        public static bool IsBuried(float length, float openDegrees, float groundLimit)
+            => Rise(length, openDegrees - 90f) - Rise(length, groundLimit - 90f) > BuriedM;
     }
 }

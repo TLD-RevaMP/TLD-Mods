@@ -67,7 +67,10 @@ and in a session without that hook the mod does not freeze at all). Two-player b
   and open states; the tail lamps/indicators stay children of the hinge and are snapped flush on the door's rear/tail
   face. `RampGroundStop.cs` allows 160° of downward travel (ground stop): flat ground still stops the ramp at the
   terrain (~105.5°, about 15.5° down with the hinge ~0.6 m up), while a tilted trailer or a slope lets it rotate farther
-  down until the tip meets the ground. The ramp is still the game's rotatable use script, save record and hinge.
+  down until the tip meets the ground. The stop only ends the player's pull: a ramp that was let go is never moved (up
+  to 0.2.0 it was lifted whenever the trailer's tail dipped and stayed up). The one exception is a 0.1.x save whose
+  ramp, now longer, would load deep under the ground. The ramp is still the game's rotatable use script, save record
+  and hinge.
 - `Plugin.Build` gives the bed and ramp driving surfaces a high-friction `PhysicMaterial` (`CarTrailerGrip`, friction
   1.5, combine Maximum) and `RampTraction.cs` temporarily raises the forward/sideways friction stiffness (2.5×) of car
   wheels whose ground contact is a collider of this trailer, restoring them when the wheel leaves or stops touching it.
@@ -79,7 +82,7 @@ and in a session without that hook the mod does not freeze at all). Two-player b
 | `Plugin.cs` | Registers the item, builds the trailer from the game's trailer, loot weights, the bed's dimensions, materials |
 | `BrakasBed.cs` | Copies the Brakas's bed, colliders and ramp onto the trailer |
 | `RampBuilder.cs` | Lengthens and widens the ramp (re-baked door meshes matching the collider, colliders, lamps, open limit) |
-| `RampGroundStop.cs` | Stops the ramp at the terrain (160° maximum travel; more than 105.5° on slopes/tilted trailers) |
+| `RampGroundStop.cs` | Ends the player's pull on the ramp at the terrain, never moves a ramp let go (160° maximum travel; more than 105.5° on slopes/tilted trailers) |
 | `ExtraWheels.cs` | Removes the extra wheels older saves stacked on the trailer |
 | `CarTieDown.cs` | Freezes a loaded car as a kinematic rider of the trailer, restores it on unload/drive/save/destroy |
 | `SwayDamper.cs` | Damps the trailer swinging behind the car (yaw only, roll fade-out) |

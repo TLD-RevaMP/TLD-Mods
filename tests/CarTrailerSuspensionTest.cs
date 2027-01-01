@@ -67,6 +67,17 @@ static class CarTrailerSuspensionTest
         float down30 = RampMath.OpenAngleForGround(0.6f, 2.25f, 30f);
         Check(Math.Abs(down30 - 133.35f) < 0.1f, "30 deg downhill open angle " + down30);
         Check(RampMath.OpenAngleForGround(0.6f, 2.25f, 35f) < 160f, "35 deg slope still inside the 160 deg travel");
+        // the ground stop ends a pull, and never lifts a ramp that is down already: the tail dips (limit 105.5 -> 101),
+        // comes back, and the ramp is still where it was put
+        Check(RampMath.MaxOpen(105.5f, 0f, 160f) == 105.5f, "a closed ramp opens to the ground");
+        Check(RampMath.MaxOpen(101f, 105.5f, 160f) == 105.5f, "a dip of the tail does not lift an open ramp");
+        Check(RampMath.MaxOpen(101f, 95f, 160f) == 101f, "a raised ramp goes down to the ground as it is now");
+        Check(RampMath.MaxOpen(160f, 105.5f, 160f) == 160f, "no ground behind: the full travel");
+        Check(RampMath.MaxOpen(105.5f, 200f, 160f) == 160f, "never past the travel");
+        // a 0.1.x save (open to 120 deg) is under the ground with the longer ramp; a settled trailer is not
+        Check(RampMath.IsBuried(2.25f, 120f, 105.5f), "an old save's open ramp is buried");
+        Check(!RampMath.IsBuried(2.25f, 105.5f, 104f), "a settled trailer's ramp is not");
+        Check(!RampMath.IsBuried(2.25f, 95f, 105.5f), "a ramp above the ground is not");
         Console.WriteLine("Car Trailer suspension: " + checks + " checks passed");
         return 0;
     }

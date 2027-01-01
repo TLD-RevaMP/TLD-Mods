@@ -3,14 +3,18 @@ using UnityEngine;
 
 namespace CarTrailer
 {
-    /// Keeps the ramp's downward travel open to 160 deg (so it can reach the ground on a tilted trailer or a slope),
-    /// but stops it at the terrain: samples the ground behind the trailer under the ramp line and sets the use
-    /// script's maxY to the last angle whose tip and body stay above the ground. Flat ground therefore still stops at
-    /// about 105.5 deg; a rear-high trailer / downhill behind the tail lets it go farther, up to MaxOpenDegrees.
+    /// Ends the player's pull on the ramp at the ground: just before the use script turns the ramp, its maxY is set to
+    /// the last angle whose tip and body stay above the terrain (flat ground about 105.5 deg; a rear-high trailer or
+    /// downhill behind the tail lets it go farther, up to MaxOpenDegrees).
+    ///
+    /// It only limits a pull. A ramp that was let go stays where it was put, as the game's own ramps do: up to 0.2.0
+    /// the limit was worked out again ten times a second and a ramp lower than it was lifted, but never lowered again,
+    /// so each dip of the trailer's tail (a car driving up, someone stepping on, the springs settling) left the ramp
+    /// higher than the player had put it, and the save kept that.
     public class RampGroundStop : MonoBehaviour
     {
-        public const float GlobalMaxDegrees = 160f;
         public const float SurfaceMargin = 0.025f;   // the collider is 3 cm thick: keep its top on/above the ground
+        public const float RayAbove = 1f;            // ground is looked for from this far above the hinge: not a roof's top
         static readonly float[] LengthSamples = { 0.45f, 0.72f, 1.0f };
         static readonly float[] WidthOffsets = { -0.75f, 0f, 0.75f };
 
@@ -24,48 +28,40 @@ namespace CarTrailer
         public float LimitDrop;
 
         float _lastCheck = -999f;
-        bool _inClamp;
+        bool _sawGround;
         static readonly RaycastHit[] Hits = new RaycastHit[32];
 
-        void Update()
+        /// Once after a load: a save from before the longer ramp (0.1.x, open to 120 deg) has it half a metre under the
+        /// ground, which would throw the trailer. Only such a ramp is lifted to the ground; then this is switched off.
+        void FixedUpdate()
         {
-            if (UseScript == null || RotT == null || !gameObject.activeInHierarchy) return;
+            if (UseScript == null || RotT == null || UseScript.yRot <= 90f) { enabled = false; return; }
             if (Time.unscaledTime - _lastCheck < 0.1f) return;
+            _sawGround = false;
             Compute();
-            Enforce();
+            if (!_sawGround) return;   // the terrain isn't there yet
+            enabled = false;
+            if (!RampMath.IsBuried(Length, UseScript.yRot, LimitDegrees)) return;
+            UseScript.yRot = LimitDegrees;
+            UseScript.Rot(0f, 0f, false);
         }
 
+        /// The limit for the trailer as it stands now; the ramp itself isn't moved.
         public void RefreshNow()
         {
             Compute();
-            Enforce();
+            if (UseScript != null) SetMax();
         }
 
-        void Enforce()
+        internal void BeforeRot(usablescript u, bool pull)
         {
-            if (UseScript == null || _inClamp) return;
-            float max = Mathf.Clamp(LimitDegrees, 90f, GlobalMaxDegrees);
-            if (Mathf.Abs(UseScript.maxY - max) > 0.01f) UseScript.maxY = max;
-            if (UseScript.yRot > max + 0.005f)
-            {
-                _inClamp = true;
-                try
-                {
-                    UseScript.yRot = max;
-                    UseScript.Rot(0f, 0f, false);
-                }
-                finally { _inClamp = false; }
-            }
+            if (u != UseScript || RotT == null) return;
+            if (pull) { enabled = false; if (Time.unscaledTime - _lastCheck > 0.1f) Compute(); }
+            SetMax();
         }
 
-        internal void AfterRot(usablescript u)
-        {
-            if (_inClamp) return;
-            if (UseScript == null) UseScript = u;
-            if (u != UseScript) return;
-            if (Time.unscaledTime - _lastCheck > 0.1f) Compute();
-            Enforce();
-        }
+        // never under the angle it is at: the use script clamps to maxY, which would lift the ramp
+        void SetMax() => UseScript.maxY = RampMath.MaxOpen(LimitDegrees, UseScript.yRot, RampBuilder.MaxOpenDegrees);
 
         void Compute()
         {
@@ -131,8 +127,7 @@ namespace CarTrailer
         bool GroundBelow(Vector3 p, out float groundY)
         {
             groundY = float.NegativeInfinity;
-            // Start just above the ramp: a roof, a car or a player higher up is not ground.
-            Vector3 origin = p + Vector3.up * 0.5f;
+            Vector3 origin = new Vector3(p.x, Mathf.Max(p.y, RotT.position.y) + RayAbove, p.z);
             float bestDist = float.MaxValue;
             int n = Physics.RaycastNonAlloc(origin, Vector3.down, Hits, 40f, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
@@ -140,12 +135,15 @@ namespace CarTrailer
                 var h = Hits[i];
                 if (h.collider == null || h.collider.isTrigger) continue;
                 if (TrailerRoot != null && h.collider.transform.IsChildOf(TrailerRoot)) continue;
-                if (h.collider is CharacterController || h.collider.GetComponentInParent<fpscontroller>() != null) continue;
-                // vehicles, wheels, items and anything else with a body (a held or frozen car is kinematic) are not terrain
+                if (h.collider is CharacterController) continue;
+                // vehicles, items and players are not terrain, held still (kinematic: a car tied on a bed, another
+                // player's car in a session) or not
                 if (h.collider.attachedRigidbody != null) continue;
                 if (h.distance < bestDist) { bestDist = h.distance; groundY = h.point.y; }
             }
-            return bestDist < float.MaxValue && groundY > float.NegativeInfinity;
+            bool found = bestDist < float.MaxValue;
+            if (found) _sawGround = true;
+            return found;
         }
     }
 
@@ -158,11 +156,11 @@ namespace CarTrailer
         static System.Reflection.MethodBase TargetMethod() =>
             AccessTools.Method(typeof(usablescript), "Rot", new[] { typeof(float), typeof(float), typeof(bool), typeof(bool) });
 
-        private static void Postfix(usablescript __instance)
+        private static void Prefix(usablescript __instance, float X, float Y)
         {
             if (__instance == null) return;
             var gs = __instance.GetComponentInParent<RampGroundStop>();
-            if (gs != null) gs.AfterRot(__instance);
+            if (gs != null) gs.BeforeRot(__instance, X != 0f || Y != 0f);   // 0, 0: a load or another player's change shown here
         }
     }
 }

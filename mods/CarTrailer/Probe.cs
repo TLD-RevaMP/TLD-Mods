@@ -648,7 +648,11 @@ namespace CarTrailer
                 foreach (var u in ramp.GetComponentsInChildren<usablescript>(true))
                 {
                     u.FStart();
-                    u.Refresh(0f, rx, ry, 0);
+                    // turned as the player's pull turns it (the ground stop works on a pull, not on a loaded state)
+                    float sens = mainscript.s.rotSens;
+                    if (!u.rotateAble || sens == 0f) continue;
+                    float dx = rx - u.xRot, dy = ry - u.yRot;
+                    u.Rot((u.invX ? dx : -dx) / sens, (u.invY ? -dy : dy) / sens, false);
                 }
             }
             else
