@@ -131,7 +131,8 @@ namespace CarTrailer
         bool GroundBelow(Vector3 p, out float groundY)
         {
             groundY = float.NegativeInfinity;
-            Vector3 origin = p + Vector3.up * 3f;
+            // Start just above the ramp: a roof, a car or a player higher up is not ground.
+            Vector3 origin = p + Vector3.up * 0.5f;
             float bestDist = float.MaxValue;
             int n = Physics.RaycastNonAlloc(origin, Vector3.down, Hits, 40f, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
@@ -139,9 +140,9 @@ namespace CarTrailer
                 var h = Hits[i];
                 if (h.collider == null || h.collider.isTrigger) continue;
                 if (TrailerRoot != null && h.collider.transform.IsChildOf(TrailerRoot)) continue;
-                if (h.collider is CharacterController) continue;
-                // vehicles, wheels and other moving bodies are not terrain
-                if (h.collider.attachedRigidbody != null && !h.collider.attachedRigidbody.isKinematic) continue;
+                if (h.collider is CharacterController || h.collider.GetComponentInParent<fpscontroller>() != null) continue;
+                // vehicles, wheels, items and anything else with a body (a held or frozen car is kinematic) are not terrain
+                if (h.collider.attachedRigidbody != null) continue;
                 if (h.distance < bestDist) { bestDist = h.distance; groundY = h.point.y; }
             }
             return bestDist < float.MaxValue && groundY > float.NegativeInfinity;
