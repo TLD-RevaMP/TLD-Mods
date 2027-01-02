@@ -8,7 +8,7 @@ namespace CarTrailer
     /// slope, 0.96 m long, with the hinge about 0.6 m over the ground, and its two wheel-strip colliders left an 0.8 m
     /// gap down the middle. The copied ramp (hinge and its rotatable use script kept, saving and player opening
     /// unchanged):
-    ///  - the solid ramp colliders are lengthened and normalised: the main driving collider is exactly 2.25 m long
+    ///  - the solid ramp colliders are lengthened and normalised: the main driving collider is exactly 3.0 m long
     ///    from the hinge, full bed width (1.70 m), 3 cm thick and centred on the hinge plane; the side rails match its
     ///    length; the duplicate narrow wheel strip is switched off;
     ///  - the visual door meshes are re-baked in the ramp's own (Rot) frame: the original Brakas door mesh sits at a
@@ -19,12 +19,12 @@ namespace CarTrailer
     ///  - the tail lamps/housings are kept as children of Rot (they turn with the door) and snapped flush against the
     ///    visible door's rear/tail face; the Brakas has them near its lower (hinge/tail) edge, not at the far tip;
     ///  - the open limit is 160 degrees (down 70), with a ground stop (RampGroundStop) that clamps it to the terrain:
-    ///    flat ground still stops at ~105.5 degrees, a tilted trailer / slope lets it go farther down to the ground.
+    ///    flat ground still stops at ~101.5 degrees, a tilted trailer / slope lets it go farther down to the ground.
     internal static class RampBuilder
     {
         public const float CurrentLength = 0.96f;     // the Brakas tailgate collider's length (prefab dump, 270,0,0 box)
-        public static float TargetLength = 2.25f;     // longer, gentler: the hinge sits ~0.60 m over the ground, so ~15.5 degrees reaches the ground
-        public static float MaxOpenDegrees = 160f;    // ground stop normally ends near 105.5 (flat); slopes/tilt need more travel
+        public static float TargetLength = 3.0f;      // the hinge sits ~0.60 m over the ground, so ~11.5 degrees: low cars (Car 11, floor ~17 cm up) clear the crest
+        public static float MaxOpenDegrees = 160f;    // ground stop normally ends near 101.5 (flat); slopes/tilt need more travel
         public static float FullWidth = 1.70f;
         public static float Thickness = 0.03f;
         public static bool Enabled = true;
