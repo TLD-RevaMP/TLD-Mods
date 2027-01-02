@@ -67,6 +67,51 @@ namespace CarTrailer
             return r;
         }
 
+        /// Lifts the copied bed's sloping tail (everything behind `crest`, in `parent`'s space) from `oldDeg` down to
+        /// `newDeg` down: meshes are sheared, the sloping boxes turned about the crest, so what is seen is what is driven on.
+        /// Returns how many meshes and boxes changed.
+        public static string LevelTail(Transform parent, Vector3 crest, float oldDeg, float newDeg)
+        {
+            float rise = Mathf.Tan(oldDeg * Mathf.Deg2Rad) - Mathf.Tan(newDeg * Mathf.Deg2Rad);
+            int meshes = 0, boxes = 0, unreadable = 0;
+            foreach (var mf in parent.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var mesh = mf.sharedMesh; if (mesh == null) continue;
+                var m = parent.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+                var back = m.inverse;
+                if (!mesh.isReadable) { if (m.MultiplyPoint3x4(mesh.bounds.center).z < crest.z) unreadable++; continue; }
+                var v = mesh.vertices; bool any = false;
+                for (int i = 0; i < v.Length; i++)
+                {
+                    var p = m.MultiplyPoint3x4(v[i]);
+                    if (p.z >= crest.z - 0.001f) continue;
+                    p.y += (crest.z - p.z) * rise; v[i] = back.MultiplyPoint3x4(p); any = true;
+                }
+                if (!any) continue;
+                var copy = Object.Instantiate(mesh); copy.name = mesh.name + "_tail"; copy.vertices = v; copy.RecalculateBounds();
+                mf.sharedMesh = copy; meshes++;
+            }
+            var turn = Quaternion.AngleAxis(oldDeg - newDeg, Vector3.right);   // the back goes up
+            var along = Quaternion.AngleAxis(-newDeg, Vector3.right) * Vector3.back;
+            float stretch = Mathf.Cos(oldDeg * Mathf.Deg2Rad) / Mathf.Cos(newDeg * Mathf.Deg2Rad);   // the same length on the ground
+            foreach (var bc in parent.GetComponentsInChildren<BoxCollider>(true))
+            {
+                var at = parent.InverseTransformPoint(bc.transform.TransformPoint(bc.center));
+                if (at.z > crest.z - 0.3f) continue;
+                var s = bc.size; int axis = s.x > s.y ? (s.x > s.z ? 0 : 2) : (s.y > s.z ? 1 : 2);
+                var dir = parent.InverseTransformDirection(bc.transform.TransformDirection(axis == 0 ? Vector3.right : axis == 1 ? Vector3.up : Vector3.forward));
+                if (s[axis] < 0.9f || Mathf.Abs(Mathf.Abs(dir.y) - Mathf.Sin(oldDeg * Mathf.Deg2Rad)) > 0.05f || Mathf.Abs(dir.x) > 0.05f) continue;   // only what slopes as the tail does
+                var t = bc.transform; var offset = turn * (at - crest);
+                offset += along * (Vector3.Dot(offset, along) * (stretch - 1f));
+                t.rotation = parent.rotation * turn * (Quaternion.Inverse(parent.rotation) * t.rotation);
+                s[axis] *= stretch; bc.size = s;
+                t.position += parent.TransformPoint(crest + offset) - t.TransformPoint(bc.center);
+                boxes++;
+            }
+            return "tail " + oldDeg.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "->" + newDeg.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
+                + " deg, " + meshes + " meshes, " + boxes + " boxes" + (unreadable > 0 ? ", " + unreadable + " unreadable" : "");
+        }
+
         /// A whole object of `source` (scripts and all) under `parent`, where `shift` puts it.
         public static GameObject CopyWhole(GameObject source, Transform t, Matrix4x4 shift, Transform parent)
         {

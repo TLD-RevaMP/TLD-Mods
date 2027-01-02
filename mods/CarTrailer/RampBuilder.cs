@@ -23,7 +23,7 @@ namespace CarTrailer
     internal static class RampBuilder
     {
         public const float CurrentLength = 0.96f;     // the Brakas tailgate collider's length (prefab dump, 270,0,0 box)
-        public static float TargetLength = 3.0f;      // the hinge sits ~0.60 m over the ground, so ~11.5 degrees: low cars (Car 11, floor ~17 cm up) clear the crest
+        public static float TargetLength = 3.0f;      // the hinge sits ~0.82 m over the ground (Plugin.TailDegrees), so ~16 degrees
         public static float MaxOpenDegrees = 160f;    // ground stop normally ends near 101.5 (flat); slopes/tilt need more travel
         public static float FullWidth = 1.70f;
         public static float Thickness = 0.03f;

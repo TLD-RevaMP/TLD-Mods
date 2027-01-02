@@ -782,6 +782,24 @@ namespace CarTrailer
             return new Bounds(c.bounds.center, c.bounds.size);
         }
 
+        /// What is driven on, from the bed to behind the ramp: height over the ground every 10 cm, at "x" across the trailer.
+        public static string Profile(string spec)
+        {
+            var t = CarTrailerNearest(); if (t == null) return "no car trailer";
+            float x = P(spec); var tr = t.transform; var s = new System.Text.StringBuilder();
+            for (float z = 0.5f; z > -6.5f; z -= 0.1f)
+            {
+                float best = float.NaN;
+                foreach (var h in UnityEngine.Physics.RaycastAll(tr.TransformPoint(new Vector3(x, 1.2f, z)), -tr.up, 4f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    if (!h.collider.transform.IsChildOf(tr)) continue;
+                    float y = tr.InverseTransformPoint(h.point).y; if (float.IsNaN(best) || y > best) best = y;
+                }
+                s.Append(F(z)).Append(':').Append(float.IsNaN(best) ? "-" : F(best)).Append(' ');
+            }
+            return s.ToString();
+        }
+
         /// Full geometry audit of the ramp in the Rot frame: x = thickness/normal, y = width, z = length from hinge.
         /// Prints every mesh and collider under Rot with local transform, mesh bounds and Rot-frame extents.
         public static string RampGeom(string spec)

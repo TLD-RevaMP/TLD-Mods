@@ -20,7 +20,7 @@ namespace CarTrailer
     [HarmonyPatch]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Version = "0.2.3";
+        public const string Version = "0.2.4";
         public const int ItemId = 9200;          // far above the game's own ids; never renumber (saves store it)
         public const int FullItemId = 9201;      // the same with its wheels on: what spawns; saves as ItemId
         public const int LootWeight = 8;         // against 100 for each of the game's two trailers
@@ -31,6 +31,10 @@ namespace CarTrailer
         // the Brakas's bed in its own space (prefab dump, `mount prefab 397`): wheel tracks' tops at y 0.125, from
         // behind the cab (z 0.6) to the tail (z -4.75), frame rails down to y -0.33; sides kept low
         public static readonly float BrakasFloor = 0.125f, BedFront = 0.6f, BedRear = -4.75f, BedBottom = -0.36f, BedTop = 0.45f, BedHalfWidth = 0.95f;
+        // Behind the crest the Brakas's bed slopes down to the ramp's hinge, 19 degrees: a low, long car hangs on the crest
+        // by its middle (Car 11: 2.56 m between the axles, 15 cm under it; the crest needs 21 cm). Tail and ramp share the
+        // way down instead: 8.5 degrees and, with the 3 m ramp, about 16; that needs 11 cm.
+        public static readonly float CrestZ = -3.355f, HingeY = -0.270f, HingeZ = -4.503f, TailDegrees = 8.5f;
         // the trailer: wheels where the Brakas has its rear ones (so the floor is as high above them as on the Brakas)
         public static readonly float DrawbarClear = 1.0f;
         // How it tows (tools/cartrailersway.py, cartrailerride.py). The game's small trailer weighs about 200 kg on
@@ -145,12 +149,15 @@ namespace CarTrailer
             var bedHolder = new GameObject("BrakasBed").transform; bedHolder.SetParent(root, false);
             var ramp = brakas.transform.Find("car09t/RotRot");   // the tailgate ramp (the side mirrors have a RotRot too)
             var back = BrakasBed.CopyRegion(brakas, region, shift, bedHolder, ramp);
+            float tailWas = Mathf.Atan2(BrakasFloor - HingeY, CrestZ - HingeZ) * Mathf.Rad2Deg;
+            string tailReport = BrakasBed.LevelTail(bedHolder, new Vector3(0f, BrakasFloor, CrestZ) + shiftV, tailWas, TailDegrees);
             // the ramp, hinged as on the Brakas: the object with its use script (the trailer's save record keeps its state)
             int usables = 0;
             string rampReport = "no ramp";
             if (ramp != null)
             {
                 var rc = BrakasBed.CopyWhole(brakas, ramp, shift, bedHolder);
+                rc.transform.localPosition += Vector3.up * ((CrestZ - HingeZ) * (Mathf.Tan(tailWas * Mathf.Deg2Rad) - Mathf.Tan(TailDegrees * Mathf.Deg2Rad)));   // the hinge goes up with the tail
                 if (save.usables == null) save.usables = new List<usablescript>();
                 foreach (var u in rc.GetComponentsInChildren<usablescript>(true)) { save.usables.Add(u); usables++; }
                 rampReport = RampBuilder.Extend(rc, root);
@@ -319,7 +326,7 @@ namespace CarTrailer
             else Log.LogWarning("the game's trailer has no mass script: the car trailer is as light as the game's");
             Log.LogInfo($"car trailer ({name}): bed z {bedRear:F2}..{bedFront:F2} floor {floorY:F2}, axles {string.Join("/", brakasAxles.ConvertAll(z => (z + shiftV.z).ToString("F2")))}, coupler z {ballZ:F2}, wheels {trailer.wheels.Count}, {slid} underside colliders, "
                 + $"Brakas bed: {back.Whole} meshes, {back.Cut} cut ({back.CutTris} triangles), {back.Colliders} colliders, ramp {(ramp != null ? usables + " use script(s)" : "not found")}, handbrake {(trailer.brake != null ? "yes, force " + trailer.brakeForce : "no")}"
-                + $", grip colliders {grippy}, {rampReport}" + (back.Skipped.Count > 0 ? ", skipped " + string.Join(", ", back.Skipped) : ""));
+                + $", grip colliders {grippy}, {tailReport}, {rampReport}" + (back.Skipped.Count > 0 ? ", skipped " + string.Join(", ", back.Skipped) : ""));
             return prefab;
         }
 

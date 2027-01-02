@@ -66,11 +66,16 @@ and in a session without that hook the mod does not freeze at all). Two-player b
   width (1.70 m, the duplicate narrow strip off) and 3 cm thick, and the baked door meshes span that same box in closed
   and open states; the tail lamps/indicators stay children of the hinge and are snapped flush on the door's rear/tail
   face. `RampGroundStop.cs` allows 160° of downward travel (ground stop): flat ground still stops the ramp at the
-  terrain (~101.5°, about 11.5° down with the hinge ~0.6 m up), while a tilted trailer or a slope lets it rotate farther
+  terrain (about 16° down with the hinge ~0.8 m up), while a tilted trailer or a slope lets it rotate farther
   down until the tip meets the ground. The stop only ends the player's pull: a ramp that was let go is never moved (up
   to 0.2.0 it was lifted whenever the trailer's tail dipped and stayed up). The one exception is a 0.1.x save whose
   ramp, now longer, would load deep under the ground. The ramp is still the game's rotatable use script, save record
   and hinge.
+- `BrakasBed.LevelTail` makes the bed's sloping tail shallower. On the Brakas it drops 19° from the crest to the ramp's
+  hinge, and a low, long car hung on that crest by its middle (Car 11: 2.56 m between the axles, about 15 cm under it;
+  the crest needed 21 cm). The tail now drops 8.5° and the ramp, hinged higher, does the rest (about 16° on flat
+  ground), so the way up is two gentle bends instead of one sharp one and needs about 11 cm. Meshes and colliders are
+  changed together.
 - `Plugin.Build` gives the bed and ramp driving surfaces a high-friction `PhysicMaterial` (`CarTrailerGrip`, friction
   1.5, combine Maximum) and `RampTraction.cs` temporarily raises the forward/sideways friction stiffness (2.5×) of car
   wheels whose ground contact is a collider of this trailer, restoring them when the wheel leaves or stops touching it.
